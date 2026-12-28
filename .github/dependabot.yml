@@ -1,0 +1,19 @@
+# Dependabot: alerts and security-update PRs between releases (the release gate only checks at
+# release time). Version-update PRs for npm and the workflow actions, once a week, grouped.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      pi:
+        patterns: ["@earendil-works/*"]
+      others:
+        patterns: ["*"]
+        exclude-patterns: ["@earendil-works/*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

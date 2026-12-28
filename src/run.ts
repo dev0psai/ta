@@ -1,0 +1,1905 @@
+// Wires pi-agent-core to everything tim-agent adds: LiteLLM models, the four
+// tools, pi-format sessions, Hindsight, the risk gate and terminal status.
+
+import { join } from "node:path";
+import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
+import { getCurrentSystemMessage, getCurrentSystemPrompt, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai";
+import {
+	type CompactionSettings,
+	estimateContextTokens,
+	fileLists,
+	findCutIndex,
+	formatFiles,
+	isSummaryMessage,
+	SUMMARIZATION_SYSTEM_PROMPT,
+	capSummary,
+	serializeConversation,
+	shouldCompact,
+	stripFiles,
+	summaryMaxChars,
+	summaryPrompt,
+	SUMMARY_PREFIX,
+	SUMMARY_SUFFIX,
+	BRANCH_SUMMARY_PREAMBLE,
+	BRANCH_SUMMARY_PROMPT,
+} from "./compaction.ts";
+import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
+import { assess } from "./guard.ts";
+import { Hindsight, loadHindsight } from "./hindsight.ts";
+import { buildRegistry, PROVIDER_ID } from "./model.ts";
+import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
+import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
+import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
+import { loadMcpConfig, McpHub } from "./mcp.ts";
+import { isTrusted, setTrusted } from "./user-settings.ts";
+import { selectTools } from "./args.ts";
+import { CODEMODE_TOOL, makeCodemodeTool } from "./codemode.ts";
+import { authPath, builtinProviderList, FileCredentialStore, readAuth } from "./auth.ts";
+import { existsSync as fileExists, readFileSync as readText } from "node:fs";
+import { dirname, resolve, resolve as resolvePath } from "node:path";
+import { piSessionsInHerdr } from "./herdr.ts";
+import { realpathSync } from "node:fs";
+import { TerminalReporter } from "./terminal.ts";
+import { compactionSettings, piDefaults } from "./settings.ts";
+import { loadUserSettings } from "./user-settings.ts";
+import { makeTools, toolEnv } from "./tools.ts";
+import { spawn as spawnProc } from "node:child_process";
+import { type HostUi, PiExtensionHost, pluginFiles, pluginSkillDirs, pluginSpecs, resolvePlugin } from "./pi-ext.ts";
+import { discoverSkills, discoverSkillsIn, expandSkillCommand, selectSkills, type Skill, skillsFromPath } from "./skills.ts";
+import { dictateScript, hindsightTools, transcribeTool, webTools } from "./extra-tools.ts";
+
+export type Confirm = (question: string) => Promise<boolean>;
+
+export interface RunOptions {
+	cwd: string;
+	model?: string;
+	thinking?: string;
+	session?: string;
+	name?: string;
+	yes?: boolean; // approve risky commands without asking
+	confirm?: Confirm; // interactive approval; absent = headless
+	onEvent?: (e: AgentEvent) => void;
+	log?: (m: string) => void;
+	env?: NodeJS.ProcessEnv;
+	/** "tui" for the full-screen UI, "print" for headless; plugins see it as ctx.mode. */
+	mode?: "tui" | "print";
+	/** This process owns the terminal pane (interactive UI): report status to herdr. Default: mode === "tui". */
+	ownsPane?: boolean;
+	pluginUi?: HostUi;
+	/** Called with the new runtime before plugins get session_start (the TUI wires editor/input hooks here). */
+	onRuntime?: (rt: Runtime) => void;
+	/** Set by Runtime.create(). */
+	plugins?: PiExtensionHost;
+	/** session_start reason and the previous file when the TUI switches sessions (pi). */
+	startReason?: "new" | "resume" | "fork";
+	previousSessionFile?: string;
+	/** pi-ai built-in providers with a credential in auth.json (Runtime.create loads them). */
+	builtinProviders?: Array<{ id: string; name: string; provider: unknown; models: ModelSpec[] }>;
+	/** llama.cpp router models (pi's built-in llama.cpp provider), when configured. */
+	llamaProvider?: ProviderSpec;
+	onPluginChange?: () => void;
+	onPluginDisplay?: (customType: string, details: unknown, content: unknown) => void;
+	onCompaction?: (e: { phase: "start" | "done" | "failed"; tokensBefore?: number; tokensAfter?: number; messages?: number; error?: string }) => void;
+	/** The loop guard blocked a call (message says why). */
+	onLoopGuard?: (msg: string) => void;
+	/** --no-session: keep everything in memory, write nothing. */
+	noSession?: boolean;
+	/** --tools / --exclude-tools (pi's syntax). */
+	tools?: string;
+	excludeTools?: string;
+	/** --append-system-prompt values (text, or a file path). */
+	appendSystemPrompt?: string[];
+	/** --system-prompt (text or file): replaces the base prompt. */
+	systemPrompt?: string;
+	/** --no-tools / --no-builtin-tools */
+	noTools?: boolean;
+	noBuiltinTools?: boolean;
+	/** -e / --skill / --prompt-template: extra resources for this run (load even with --no-*). */
+	extensions?: string[];
+	/** Unknown --flags from the command line, for extensions' registerFlag. */
+	extFlags?: Record<string, string | boolean>;
+	skillPaths?: string[];
+	promptTemplates?: string[];
+	noPromptTemplates?: boolean;
+	/** --api-key: key for the selected model's provider, this run only. */
+	apiKey?: string;
+	/** --session-id: open this folder's session with the id, or create it with that id. */
+	sessionId?: string;
+	/** --no-mcp, --no-extensions, --no-skills, --no-context-files */
+	noMcp?: boolean;
+	noExtensions?: boolean;
+	noSkills?: boolean;
+	noContextFiles?: boolean;
+	/** Open this existing session file (fork/clone result) instead of --session lookup. */
+	sessionStore?: SessionStore;
+	/** MCP servers changed state (connected, failed...). */
+	onMcpChange?: () => void;
+	/** A transient provider/transport error is being retried (as pi's auto-retry). */
+	onRetry?: (e: { attempt: number; max: number; delayMs: number; error: string }) => void;
+}
+
+/** pi's retry defaults (settings.retry): 3 attempts, 2s doubling. TIM_AGENT_RETRIES overrides the count. */
+const RETRY_BASE_MS = 2000;
+const RETRY_MAX_DELAY_MS = 60_000;
+
+type Level = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+const LEVELS: Level[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+export class Runtime {
+	readonly agent: Agent;
+	readonly session: SessionStore;
+	readonly reporter: TerminalReporter;
+	private hindsight?: Hindsight;
+	private recallMsgs = new WeakSet<object>();
+	/** Current model reference: "main" (litellm) or "<provider>/<model>". */
+	modelId: string;
+	/** Provider of the current model. */
+	providerId: string = HOME_PROVIDER;
+	/** Every usable provider from models.json. */
+	catalog!: Catalog;
+	private keys = new Map<string, Promise<string>>();
+	compaction: CompactionSettings;
+	skills: Skill[] = [];
+	readonly provider: ProviderSpec | undefined;
+	/** litellm key: known at once (env, /login, literal) or fetched once by its command, in the background. */
+	private apiKeyNow?: string;
+	private apiKeyP?: Promise<string>;
+	/** Every in-memory message we know the session entry of (for firstKeptEntryId). */
+	private entryOf = new WeakMap<object, string>();
+	private models!: ReturnType<typeof buildRegistry>;
+	readonly log: (m: string) => void;
+	private compacting = false;
+	/** Aborts a retry backoff sleep (the agent itself is idle then). */
+	private retryAbort?: AbortController;
+	/** pi plugins (extensions/packages) hosted for this session. */
+	plugins?: PiExtensionHost;
+	/** MCP servers from pi's mcp.json. */
+	mcp?: McpHub;
+	/** Tool-call limits per prompt (TIM_AGENT_MAX_TOOL_CALLS, TIM_AGENT_MAX_REPEATS). */
+	readonly loopGuard: LoopGuard;
+	/** pi prompt templates (/name). */
+	templates: Template[] = [];
+
+	private o: RunOptions;
+	/** Provider chosen at startup (--api-key applies to it). */
+	private startProvider = "";
+
+	constructor(o: RunOptions) {
+		this.o = o;
+		const env = o.env ?? process.env;
+		this.loopGuard = new LoopGuard(env);
+		const log = o.log ?? (() => {});
+		this.log = log;
+		this.catalog = safeCatalog(modelsPath(env), log);
+		for (const p of o.plugins?.earlyProviders ?? []) {
+			try {
+				const spec = providerFromExtension(p);
+				this.extProviders.set(spec.id, spec.spec);
+				this.catalog.providers[spec.id] = spec.spec;
+			} catch (e) {
+				(o.log ?? (() => {}))(`plugin provider: ${(e as Error).message}`);
+			}
+		}
+		this.addBuiltins();
+		this.plugins = o.plugins;
+		this.virtualModelsChanged();
+		// First run without LiteLLM: tools learned to run with no home provider, and the first
+		// signed-in pi-ai provider is used instead (a clean machine with only `auth login`).
+		this.provider = this.catalog.providers[HOME_PROVIDER];
+		const provider = this.provider;
+		if (provider) {
+			this.apiKeyNow = o.apiKey && (!o.model || !o.model.includes("/")) ? o.apiKey : quickApiKey(provider.apiKey, env);
+			// pi runs key commands at request time; start ours now but never wait for it at startup.
+			if (this.apiKeyNow === undefined) {
+				this.apiKeyP = runKeyCommandAsync(provider.apiKey!.slice(1).trim()).then((k) => (this.apiKeyNow = k));
+				this.apiKeyP.catch(() => {});
+			}
+		}
+		const sessionsRoot = sessionsRootOf(env, o.cwd);
+
+		// Session: resume (same file, appended), a prepared copy (/fork, /clone), or new.
+		if (o.sessionStore) {
+			this.session = o.sessionStore;
+		} else if (o.session) {
+			const file = findSessionFile(sessionsRoot, o.session);
+			if (!file) throw new Error(`session ${o.session} not found under ${sessionsRoot}`);
+			// Same rule as pi-sessiond: one writer per transcript.
+			const holder = env.TIM_AGENT_FORCE === "1" ? undefined : lockSession(file);
+			if (holder) throw new Error(`session ${o.session} is open in another process (pid ${holder}); close it there first`);
+			this.session = SessionStore.open(file);
+		} else if (o.sessionId && !o.noSession) {
+			// pi --session-id: this folder's session with the id, else a new one with it.
+			const file = listSessions(sessionsRoot, o.cwd, { dirName: cwdDirName(o.cwd), limit: 100000 }).find((i) => i.id === o.sessionId)?.path ?? findSessionFile(sessionsRoot, o.sessionId);
+			const mine = file && (() => {
+				try {
+					return SessionStore.open(file).header.cwd === o.cwd;
+				} catch {
+					return false;
+				}
+			})();
+			this.session = mine ? SessionStore.open(file!) : SessionStore.create(sessionsRoot, o.cwd, { id: o.sessionId });
+		} else {
+			this.session = SessionStore.create(sessionsRoot, o.cwd, { ephemeral: o.noSession, id: o.sessionId });
+		}
+		const saved = this.session.settings();
+		const defaults = piDefaults(env);
+		const mine = loadUserSettings(env);
+		// pi's default counts only if tim-agent has its provider (not e.g. openai-codex).
+		const piDefault = defaults.model && (!defaults.model.includes("/") || this.catalog.providers[defaults.model.split("/")[0]]) ? defaults.model : undefined;
+		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TIM_AGENT_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog));
+		const { provider: provId, spec } = this.resolveRef(want);
+		this.providerId = provId;
+		this.startProvider = provId;
+		this.modelId = refOf(provId, spec.id);
+		const models = this.registry(provId, spec);
+		this.models = models;
+		const model = models.getModel(provId, spec.id);
+		if (!model) throw new Error(`model ${this.modelId} unavailable`);
+		// pi's modelThinkingLevels: a per-model default beats the global one.
+		const perModel = mine.modelThinkingLevels?.[this.modelId] ?? piModelThinking(env, provId, spec.id);
+		const defThinking = perModel ?? mine.defaultThinking ?? defaults.thinking;
+		const level = (LEVELS.includes(o.thinking as Level) ? o.thinking : saved.thinkingLevel ?? (LEVELS.includes(defThinking as Level) ? defThinking : "high")) as Level;
+
+		// Plugins are loaded by Runtime.create() before construction (o.plugins),
+		// so their tools and skills are part of the first system prompt.
+		this.plugins = o.plugins;
+		const skillsFound = this.findSkills();
+		// Memory skills only make sense when memory is on (plugin or built-in).
+		const memoryOn = this.hindsightPluginEnabled(env) || (env.TIM_AGENT_HINDSIGHT !== "0" && !!loadHindsight(env));
+		this.skills = selectSkills(memoryOn ? skillsFound : skillsFound.filter((s) => !/^hindsight/.test(s.name)), env.TIM_AGENT_SKILLS);
+		const ctx = this.session.context();
+		const history = ctx.messages;
+		ctx.messages.forEach((m, i) => {
+			const id = ctx.entryIds[i];
+			if (id) this.entryOf.set(m as object, id);
+		});
+		this.compaction = compactionSettings(provId, spec.id, env);
+		// A resumed session already carries its system prompt; a new one gets ours.
+		const hasSystem = history.some((m) => m.role === "system");
+		const rules = o.noContextFiles ? [] : contextFiles(o.cwd, agentDir(env), env);
+		// Rules files are followed in resumed sessions too: any file that is new
+		// or changed since the session's prompt was built (or a pi session, whose
+		// prompt never had tim-agent's own file) is added as a system update.
+		// Written to the session with the next turn, so it is added only once.
+		if (hasSystem && env.TIM_AGENT_RULES_REFRESH !== "0") {
+			const stale = staleContextFiles(rules, getCurrentSystemPrompt(history as never));
+			if (stale.length) {
+				history.push({
+					role: "system",
+					content: "",
+					sections: { tim_agent_rules: `Current instructions from rules files (they apply from here on and take precedence over older copies):\n\n${contextBlock(stale)}` },
+					timestamp: Date.now(),
+				} as AgentMessage);
+				this.pendingRules = history.at(-1);
+			}
+		}
+		this.agent = new Agent({
+			initialState: {
+				systemPrompt: hasSystem ? "" : withAppended(systemPrompt(o.cwd, rules, this.skills, env.TIM_AGENT_PROMPT === "v1" || env.TIM_AGENT_PROMPT === "v2" || env.TIM_AGENT_PROMPT === "v3" ? env.TIM_AGENT_PROMPT : "v4", this.modelId, o.systemPrompt ? readMaybeFile(o.systemPrompt, o.cwd) : systemMdBase(o.cwd, agentDir(env), isTrusted(o.cwd, env))), o.appendSystemPrompt, o.cwd),
+				model,
+				thinkingLevel: level,
+				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
+				messages: history,
+			},
+			// Through this.models so /model can swap the registry in place.
+			streamFn: async (m, c, opt) => {
+				const o2: Record<string, unknown> = { ...this.requestOptions(), ...opt };
+				// pi's virtual models: route() picks the physical model and level for this request.
+				const vm = this.virtualOf(m.provider, m.id);
+				if (vm) {
+					const routed = await this.routeVirtual(vm, c as { messages: AgentMessage[] }, (opt as { reasoning?: string }).reasoning, (opt as { signal?: AbortSignal }).signal);
+					for (const [k, v] of Object.entries(this.providerHooks())) if (o2[k] === undefined) o2[k] = v;
+					return routed.registry.streamSimple(routed.model, c, { ...o2, reasoning: routed.thinkingLevel === "off" ? undefined : routed.thinkingLevel } as never);
+				}
+				// The agent passes onPayload/onResponse as undefined; extension hooks fill them.
+				for (const [k, v] of Object.entries(this.providerHooks())) if (o2[k] === undefined) o2[k] = v;
+				return this.models.streamSimple(m, c, o2 as never);
+			},
+			sessionId: this.session.id,
+			identity: { attribution: { name: "tim-agent", url: "https://github.com/bikboy/tim-agent" } },
+			// pi's turn_end boundary for plugins (refusal-fallback): they may append
+			// session entries (context_edit, custom_message) and ask for one more request.
+			finishTurn: async (turn) => {
+				if (!this.plugins?.hasHandlers("turn_end")) return undefined;
+				const cont = await this.boundary("turn_end", { message: turn.message, toolResults: turn.toolResults, turnIndex: this.turnIndex++ });
+				return cont ? { action: "continue" } : undefined;
+			},
+			toolExecution: "sequential",
+			// pi's convertToLlm: a `!command` the user ran (bashExecution) reaches the model as
+			// user text "Ran `cmd`" + output; `!!` ones (excludeFromContext) do not.
+			convertToLlm: (messages) =>
+				messages.flatMap((m) => {
+					const r = (m as { role: string }).role;
+					if (r === "bashExecution") {
+						const b = m as unknown as BashExecution;
+						return b.excludeFromContext ? [] : [{ role: "user", content: [{ type: "text", text: bashExecutionToText(b) }], timestamp: b.timestamp } as never];
+					}
+					return r === "system" || r === "user" || r === "assistant" || r === "toolResult" ? [m as never] : [];
+				}),
+			steeringMode: mine.steeringMode ?? "one-at-a-time",
+			followUpMode: mine.followUpMode ?? "one-at-a-time",
+			// Between turns of a run (after tool results), like pi's prepareNextTurn.
+			prepareRequest: async ({ context, model }, signal) => {
+				if (this.compacting) return undefined;
+				const did = await this.maybeCompact(signal);
+				// The loop keeps its own model and context for the run. A model switch
+				// or context edit made mid-run (plugins at turn_end: refusal-fallback,
+				// or the user's Ctrl+P) must reach the next request, as in pi.
+				const update: { context?: typeof context; model?: typeof model } = {};
+				if (did || this.contextDirty) update.context = { ...context, messages: this.agent.state.messages.slice() };
+				this.contextDirty = false;
+				const cur = this.agent.state.model;
+				if (cur && (cur.id !== model.id || cur.provider !== model.provider)) update.model = cur;
+				return update.context || update.model ? update : undefined;
+			},
+			beforeToolCall: async ({ toolCall, args }) => {
+				// Loop guard: a model stuck in a loop (one session made 723
+				// calls) is stopped instead of running until the window fills.
+				const loop = this.loopGuard.check(toolCall.name, args);
+				if (loop) {
+					this.log(`loop guard: ${loop}`);
+					this.o.onLoopGuard?.(loop);
+					if (this.loopGuard.hardStop) this.abort();
+					return { block: true, reason: loop };
+				}
+				// pi's tool_call: handlers may change event.input in place or block the call.
+				if (this.plugins?.hasHandlers("tool_call")) {
+					for (const r of await this.plugins.emit("tool_call", { toolCallId: toolCall.id, toolName: toolCall.name, input: args })) {
+						const b = r as { block?: boolean; reason?: string; terminate?: boolean } | undefined;
+						if (b?.block) return { block: true, reason: b.reason ?? "Blocked by an extension", ...(b.terminate ? { terminate: true } : {}) };
+					}
+				}
+				// Off by default, like pi: commands run without a Yes/No prompt.
+				// TIM_AGENT_CONFIRM=1 turns the risky-command check back on.
+				if (toolCall.name !== "bash" || env.TIM_AGENT_CONFIRM !== "1") return undefined;
+				const risk = assess(String((args as { command?: string }).command ?? ""));
+				if (!risk || o.yes) return undefined;
+				if (!o.confirm) return { block: true, reason: `Refused (${risk.reason}). Re-run with --yes to allow risky commands.` };
+				this.reporter.status("blocked", { kind: "permission", msg: `Allow: ${risk.reason}?` });
+				const ok = await o.confirm(`Risky command (${risk.reason}):\n  ${(args as { command: string }).command}\nAllow?`);
+				this.reporter.status("working");
+				return ok ? undefined : { block: true, reason: "The user declined this command." };
+			},
+			// pi's tool_result: handlers chain; each sees the latest result and may patch it.
+			afterToolCall: async ({ toolCall, args, result, isError }) => {
+				const text = (result.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
+				// A successful call that was not blocked is the model moving on: past repeats no
+				// longer count (it may run a status command again later on purpose).
+				if (!isError && !/^(Blocked|Stopped): /.test(text)) this.loopGuard.movedOn();
+				const stale = this.loopGuard.noteResult(toolCall.name, text);
+				if (stale) {
+					this.log(`loop guard: ${stale}`);
+					this.o.onLoopGuard?.(stale);
+					if (this.loopGuard.hardStop) this.abort();
+				}
+				const withNote = (content: typeof result.content) => (stale ? [...(content ?? []), { type: "text" as const, text: `\n\n[${stale}]` }] : content);
+				if (!this.plugins?.hasHandlers("tool_result")) return stale ? ({ content: withNote(result.content) } as never) : undefined;
+				let cur: Record<string, unknown> = { content: result.content, details: result.details, isError, ...((result as { structuredContent?: unknown }).structuredContent !== undefined ? { structuredContent: (result as { structuredContent?: unknown }).structuredContent } : {}) };
+				let changed = false;
+				for (const h of this.plugins.handlersOf("tool_result")) {
+					try {
+						const r = (await h({ type: "tool_result", toolCallId: toolCall.id, toolName: toolCall.name, input: args, ...cur }, this.plugins.context)) as Record<string, unknown> | undefined;
+						if (r && typeof r === "object") {
+							if (r.content !== undefined && r.structuredContent === undefined) delete cur.structuredContent;
+							cur = { ...cur, ...Object.fromEntries(Object.entries(r).filter(([k]) => ["content", "details", "structuredContent", "isError", "usage"].includes(k))) };
+							changed = true;
+						}
+					} catch (e) {
+						this.log(`plugin tool_result handler failed: ${(e as Error).message}`);
+					}
+				}
+				if (stale) return { ...cur, content: withNote(cur.content as typeof result.content) } as never;
+				return changed ? (cur as never) : undefined;
+			},
+			// pi's context: handlers get the conversation without system messages and may return a new list.
+			transformContext: async (messages) => {
+				if (!this.plugins?.hasHandlers("context")) return messages;
+				const isSys = (m: AgentMessage) => (m as { role: string }).role === "system";
+				let list: AgentMessage[] = structuredClone(messages.filter((m) => !isSys(m)));
+				let changed = false;
+				for (const r of await this.plugins.emit("context", { messages: list })) {
+					const next = (r as { messages?: AgentMessage[] } | undefined)?.messages;
+					if (Array.isArray(next)) {
+						list = next;
+						changed = true;
+					}
+				}
+				if (!changed) return messages;
+				// The prompt and tools stay pi's: the current system message leads the returned list.
+				const head = messages.filter(isSys).at(-1);
+				return head ? [head, ...list] : list;
+			},
+		});
+		// History loaded from disk is already on disk; anything else in state
+		// (the system message the agent prepends for a new session) is written
+		// with the first turn, the way pi persists its prompt.
+		for (const m of history) if (m !== this.pendingRules) this.written.add(m as object);
+
+		this.reporter = new TerminalReporter(process.stdout, env, (this.o.ownsPane ?? this.o.mode === "tui") ? "tui" : "print");
+		this.reporter.session = { path: () => this.session.path, resume: () => this.resumeArgv() };
+		this.reporter.progress = (this.o.mode === "tui" || this.o.ownsPane === true) && (loadUserSettings(env).terminalProgress ?? ((piSettings(env).terminal ?? {}) as { showTerminalProgress?: boolean }).showTerminalProgress) === true;
+		// Built-in memory is used only when no Hindsight plugin is enabled
+		// (npm:pi-hindsight replaces it: same recall/retain/tools as in pi).
+		const hs = this.hindsightPluginEnabled(env) ? undefined : loadHindsight(env);
+		if (hs) this.hindsight = new Hindsight(hs, log);
+
+		const fresh = !o.session && !o.sessionStore;
+		if (fresh || o.model) this.session.appendModelChange(provId, spec.id);
+		if (fresh || o.thinking) this.session.appendThinkingLevel(level);
+		if (o.name) this.session.setName(o.name);
+
+		// What it is doing, for the pane's status line (tsm/herdr sidebar):
+		// "bash npm test", "edit src/x.ts", back to "thinking" between tools.
+		const running = new Map<string, string>();
+		const showActivity = () => {
+			const cur = [...running.values()];
+			const msg = cur.length === 0 ? "thinking" : cur.length === 1 ? cur[0]! : `${cur[0]} +${cur.length - 1}`;
+			this.reporter.status("working", { msg });
+		};
+		// pi's agent events for extensions: turn_start, message_*, tool_execution_*.
+		this.agent.subscribe(async (e) => {
+			const h = this.plugins;
+			if (!h) return;
+			if (e.type === "turn_start") await h.emit("turn_start", { turnIndex: this.turnIndex, timestamp: Date.now() });
+			else if (e.type === "message_start" || e.type === "message_update") {
+				if (h.hasHandlers(e.type)) await h.emit(e.type, e.type === "message_update" ? { message: e.message, assistantMessageEvent: e.assistantMessageEvent } : { message: e.message });
+			} else if (e.type === "message_end") {
+				for (const r of await h.emit("message_end", { message: e.message })) {
+					const m = (r as { message?: { role?: string } } | undefined)?.message;
+					// A replacement keeps the role (pi); it is what gets saved.
+					if (m && m.role === (e.message as { role: string }).role) Object.assign(e.message as object, m);
+				}
+			} else if (e.type === "tool_execution_start") await h.emit(e.type, { toolCallId: e.toolCallId, toolName: e.toolName, args: e.args });
+			else if (e.type === "tool_execution_update") await h.emit(e.type, { toolCallId: e.toolCallId, toolName: e.toolName, args: e.args, partialResult: e.partialResult });
+			else if (e.type === "tool_execution_end") await h.emit(e.type, { toolCallId: e.toolCallId, toolName: e.toolName, result: e.result, isError: e.isError });
+		});
+		this.agent.subscribe((e) => {
+			o.onEvent?.(e);
+			if (e.type === "message_end") this.persist();
+			else if (e.type === "tool_execution_start") { running.set(e.toolCallId, activityOf(e.toolName, (e.args ?? {}) as Record<string, unknown>, o.cwd)); showActivity(); }
+			else if (e.type === "tool_execution_end") { running.delete(e.toolCallId); if (this.agent.state.isStreaming) showActivity(); }
+			else if (e.type === "agent_end") running.clear();
+		});
+
+		this.templates = this.findTemplates();
+		if (env.TIM_AGENT_MCP !== "0" && !o.noMcp) {
+			const specs = loadMcpConfig(agentDir(env), o.cwd, isTrusted(o.cwd, env));
+			// Also without mcp.json servers: extensions may register some (pi.registerMcpServer).
+			this.mcp = new McpHub(specs, env, o.cwd, new Set(loadUserSettings(env).mcpDisabled ?? []), () => {
+				this.refreshTools();
+				o.onMcpChange?.();
+			});
+			if (specs.length) void this.mcp.connectAll();
+		}
+	}
+
+	/** pi settings.retry (enabled, maxRetries, baseDelayMs, maxAgentDelayMs); TIM_AGENT_RETRIES overrides the count. */
+	private retryPolicy(env: NodeJS.ProcessEnv): { max: number; base: number; cap: number } {
+		const r = (piSettings(env).retry ?? {}) as { enabled?: boolean; maxRetries?: number; baseDelayMs?: number; maxAgentDelayMs?: number };
+		const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
+		let max = r.enabled === false ? 0 : num(r.maxRetries, 3);
+		if (env.TIM_AGENT_RETRIES !== undefined) max = Number(env.TIM_AGENT_RETRIES);
+		return { max, base: num(r.baseDelayMs, RETRY_BASE_MS), cap: num(r.maxAgentDelayMs, RETRY_MAX_DELAY_MS) };
+	}
+
+	/**
+	 * Per-request options from pi's settings, as pi builds them: provider timeout
+	 * (retry.provider.timeoutMs, else httpIdleTimeoutMs, default 5 min; 0 = none),
+	 * provider-level retries, websocket timeout, thinking budgets, cache retention.
+	 */
+	private requestOptions(): Record<string, unknown> {
+		const env = this.o.env ?? process.env;
+		const ps = piSettings(env);
+		const prov = ((ps.retry ?? {}) as { provider?: { timeoutMs?: number; maxRetries?: number; maxRetryDelayMs?: number } }).provider ?? {};
+		const timeoutOf = (v: unknown, d: number) => (v === "disabled" || v === 0 ? 2147483647 : typeof v === "number" && v > 0 ? v : d);
+		const idle = timeoutOf(ps.httpIdleTimeoutMs, 300_000);
+		const o: Record<string, unknown> = {
+			timeoutMs: typeof prov.timeoutMs === "number" ? prov.timeoutMs : idle,
+			maxRetries: typeof prov.maxRetries === "number" ? prov.maxRetries : 0,
+			websocketConnectTimeoutMs: timeoutOf(ps.websocketConnectTimeoutMs, 15_000),
+		};
+		if (typeof prov.maxRetryDelayMs === "number") o.maxRetryDelayMs = prov.maxRetryDelayMs;
+		if (ps.thinkingBudgets && typeof ps.thinkingBudgets === "object") o.thinkingBudgets = ps.thinkingBudgets;
+		if (env.PI_CACHE_RETENTION === "long") o.cacheRetention = "long";
+		return o;
+	}
+
+	/** /name, RPC set_session_name, pi.setSessionName: renames and tells extensions (session_info_changed). */
+	rename(name: string): void {
+		this.session.setName(name);
+		void this.plugins?.emit("session_info_changed", { name: this.session.settings().name });
+	}
+
+	/** pi's resources_discover: skill and prompt paths extensions return are loaded like --skill / --prompt-template. */
+	async discoverResources(reason: "startup" | "reload"): Promise<void> {
+		const h = this.plugins;
+		if (!h) return;
+		const skills: string[] = [];
+		const prompts: string[] = [];
+		for (const r of await h.emit("resources_discover", { cwd: this.o.cwd, reason })) {
+			const x = r as { skillPaths?: string[]; promptPaths?: string[] } | undefined;
+			skills.push(...(x?.skillPaths ?? []));
+			prompts.push(...(x?.promptPaths ?? []));
+		}
+		if (!skills.length && !prompts.length) return;
+		this.o.skillPaths = [...new Set([...(this.o.skillPaths ?? []), ...skills])];
+		this.o.promptTemplates = [...new Set([...(this.o.promptTemplates ?? []), ...prompts])];
+		this.templates = this.findTemplates();
+		const before = new Set(this.skills.map((s) => s.name));
+		const added = this.findSkills().filter((s) => !before.has(s.name));
+		if (added.length) this.skills = [...this.skills, ...added];
+	}
+
+	/** pi's before_provider_request / after_provider_response hooks, only when an extension listens. */
+	private providerHooks(): Record<string, unknown> {
+		const h = this.plugins;
+		if (!h) return {};
+		const o: Record<string, unknown> = {};
+		if (h.hasHandlers("before_provider_request"))
+			o.onPayload = async (payload: unknown) => {
+				let cur = payload;
+				for (const r of await h.emit("before_provider_request", { payload: cur })) if (r !== undefined) cur = r;
+				return cur === payload ? undefined : cur;
+			};
+		if (h.hasHandlers("after_provider_response"))
+			o.onResponse = async (r: { status: number; headers: Record<string, string> }) => {
+				await h.emit("after_provider_response", { status: r.status, headers: r.headers });
+			};
+		return o;
+	}
+
+	/** pi's variables for bash commands, read when each command starts, and its shell settings. */
+	private shellContext(env: NodeJS.ProcessEnv) {
+		const ps = piSettings(env);
+		return {
+			vars: () => ({
+				PI_SESSION_ID: this.session?.id,
+				PI_SESSION_FILE: this.session && !this.session.ephemeral ? this.session.path : undefined,
+				PI_PROVIDER: this.providerId,
+				PI_MODEL: this.modelId ? parseRef(this.catalog, this.modelId, this.providerId).id : undefined,
+				PI_REASONING_LEVEL: this.agent?.state.thinkingLevel,
+				// --agent-dir is passed on to processes the agent starts (pi).
+				PI_CODING_AGENT_DIR: agentDir(env),
+			}),
+			shell: typeof ps.shellPath === "string" ? ps.shellPath.replace(/^~(?=$|\/)/, env.HOME ?? "~") : undefined,
+			prefix: typeof ps.shellCommandPrefix === "string" ? ps.shellCommandPrefix : undefined,
+		};
+	}
+
+	/** Discovered skills (unless --no-skills), plugin skills, then --skill paths. */
+	private findSkills(): Skill[] {
+		const env = this.o.env ?? process.env;
+		const found = this.o.noSkills ? [] : discoverSkills(this.o.cwd, agentDir(env));
+		const add = (s: Skill) => {
+			if (!found.some((k) => k.name === s.name)) found.push(s);
+		};
+		if (!this.o.noSkills) for (const d of pluginSkillDirs(agentDir(env), env)) for (const s of discoverSkillsIn(d)) add(s);
+		for (const p of this.o.skillPaths ?? []) for (const s of skillsFromPath(resolvePath(this.o.cwd, p))) add(s);
+		return found;
+	}
+
+	/** Prompt templates: discovered (project ones only when trusted) unless --no-prompt-templates, plus --prompt-template paths. */
+	private findTemplates() {
+		const env = this.o.env ?? process.env;
+		return loadTemplates(agentDir(env), this.o.cwd, this.o.promptTemplates ?? [], !this.o.noPromptTemplates).filter((t) => !t.path.startsWith(join(this.o.cwd, ".pi")) || isTrusted(this.o.cwd, env));
+	}
+
+	/** Every tool there is (before --tools / defaultTools / setActiveTools pick). */
+	private allToolDefs() {
+		const env = this.o.env ?? process.env;
+		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool()]);
+	}
+
+	/** pi's codemode tool; scripts call the active tools (and MCP tools, active or not). */
+	private codemodeTool() {
+		return makeCodemodeTool({
+			tools: () => dedupeTools([...this.agent.state.tools, ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? [])]),
+			branch: () => this.session.branch(),
+			appendEntry: (t, d) => this.session.appendCustom(t, d),
+			pending: () => [...(this.plugins?.pendingNamespaces.values() ?? [])],
+		});
+	}
+
+	/** Core + extra + plugin + MCP tools, deduped (core first). */
+	refreshTools(): void {
+		this.agent.state.tools = this.pickTools(this.allToolDefs());
+	}
+
+	/** --tools / --exclude-tools applied to a tool list. */
+	private pickTools<T extends { name: string }>(tools: T[]): T[] {
+		const env = this.o.env ?? process.env;
+		const builtin = new Set(["read", "bash", "edit", "write"]);
+		let pool = tools;
+		// --no-tools: nothing but what --tools names; --no-builtin-tools: drop read/bash/edit/write.
+		// codemode is off unless named (--tools +codemode, defaultTools ["+codemode"]), as in pi.
+		pool = pool.filter((t) => t.name !== CODEMODE_TOOL);
+		if (this.o.noTools) pool = this.o.tools ? tools : [];
+		else if (this.o.noBuiltinTools) pool = tools.filter((t) => !builtin.has(t.name));
+		// pi's defaultTools setting: plain names replace the built-in set, +name/-name adjust it.
+		const def = piSettings(env).defaultTools as string[] | undefined;
+		if (Array.isArray(def) && !this.o.noTools) {
+			const plain = def.filter((x) => !/^[+-]/.test(x));
+			const minus = def.filter((x) => x.startsWith("-")).map((x) => x.slice(1));
+			const plus = def.filter((x) => x.startsWith("+")).map((x) => x.slice(1));
+			const named = (n: string) => plain.includes(n) || plus.includes(n);
+			if (named(CODEMODE_TOOL)) pool = [...pool, ...tools.filter((t) => t.name === CODEMODE_TOOL && !pool.includes(t))];
+			if (plain.length || def.length === 0) pool = pool.filter((t) => !builtin.has(t.name) || plain.includes(t.name));
+			pool = pool.filter((t) => !minus.includes(t.name));
+		}
+		if (!this.o.tools && !this.o.excludeTools) return pool;
+		// Plain names pick from every tool; +name adds to the default set (pool), -name removes.
+		const keep = new Set(selectTools(tools.map((t) => t.name), this.o.tools, this.o.excludeTools, pool.map((t) => t.name)));
+		return tools.filter((t) => keep.has(t.name));
+	}
+
+	/**
+	 * pi /reload: rules files (as a system update when changed), skills,
+	 * templates, plugins, MCP servers. Returns what changed, for the UI.
+	 */
+	async reload(): Promise<string[]> {
+		const env = this.o.env ?? process.env;
+		const out: string[] = [];
+		const rules = contextFiles(this.o.cwd, agentDir(env), env);
+		const stale = staleContextFiles(rules, getCurrentSystemPrompt(this.agent.state.messages as never));
+		if (stale.length) {
+			const m = {
+				role: "system",
+				content: "",
+				sections: { tim_agent_rules: `Current instructions from rules files (they apply from here on and take precedence over older copies):\n\n${contextBlock(stale)}` },
+				timestamp: Date.now(),
+			} as AgentMessage;
+			this.agent.state.messages = [...this.agent.state.messages, m];
+			this.persist();
+			out.push(`rules: ${stale.map((f) => f.path).join(", ")}`);
+		} else out.push("rules: unchanged");
+		const skillsFound = this.findSkills();
+		const before = this.skills.length;
+		this.skills = selectSkills(skillsFound, env.TIM_AGENT_SKILLS);
+		out.push(`skills: ${this.skills.length}${this.skills.length !== before ? ` (was ${before})` : ""}`);
+		this.templates = this.findTemplates();
+		out.push(`templates: ${this.templates.length}`);
+		if (this.mcp) {
+			this.mcp.close();
+			this.mcp = undefined;
+		}
+		const specs = loadMcpConfig(agentDir(env), this.o.cwd, isTrusted(this.o.cwd, env));
+		if (env.TIM_AGENT_MCP !== "0" && !this.o.noMcp) {
+			this.mcp = new McpHub(specs, env, this.o.cwd, new Set(loadUserSettings(env).mcpDisabled ?? []), () => {
+				this.refreshTools();
+				this.o.onMcpChange?.();
+			});
+		}
+		// Plugins after the hub: their registerMcpServer calls land in the new one.
+		if (this.plugins) {
+			await this.plugins.reload();
+			this.plugins.flushPending();
+			if (this.plugins.hasHandlers("resources_discover")) await this.discoverResources("reload");
+			out.push(`plugins: ${this.plugins.loaded.length}`);
+		}
+		if (this.mcp && specs.length) {
+			await this.mcp.connectAll();
+			out.push(`mcp: ${this.mcp.list().filter((x) => x.state === "connected").length}/${specs.length} connected`);
+		}
+		this.refreshTools();
+		return out;
+	}
+
+	/** Expand a /template invocation, or undefined when the name is not a template. */
+	expandTemplate(text: string): string | undefined {
+		const m = /^\/([\w.-]+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+		if (!m) return undefined;
+		const t = this.templates.find((x) => x.name === m[1]);
+		return t ? expandTemplate(t.body, m[2] ?? "") : undefined;
+	}
+
+	private written = new WeakSet<object>();
+	/** Rules update for a resumed session, not yet on disk. */
+	private pendingRules?: AgentMessage;
+
+	/** Append every message not yet on disk, in state order (system first). */
+	private persist(): void {
+		for (const m of this.agent.state.messages) {
+			if (this.written.has(m as object) || this.recallMsgs.has(m as object)) continue;
+			const id = this.session.appendMessage(m);
+			this.entryOf.set(m as object, id);
+			this.written.add(m as object);
+		}
+	}
+
+
+	/** Context size of what the next request will send. */
+	contextTokens(): number {
+		return estimateContextTokens(this.agent.state.messages);
+	}
+
+	/** True once a provider reply after the last compaction reported real usage. */
+	contextMeasured(): boolean {
+		const msgs = this.agent.state.messages;
+		const sum = msgs.findIndex(isSummaryMessage);
+		return msgs.slice(sum + 1).some((m) => m.role === "assistant" && ((m as { usage?: { totalTokens?: number } }).usage?.totalTokens ?? 0) > 0);
+	}
+
+	/** Compact when over the threshold (or when forced). Returns true if it compacted. */
+	/** pi's compaction reason for the session_compact events: manual, threshold or overflow. */
+	private compactReason: "manual" | "threshold" | "overflow" = "threshold";
+
+	async maybeCompact(signal?: AbortSignal, opts: { force?: boolean; focus?: string; reason?: "manual" | "threshold" | "overflow" } = {}): Promise<boolean> {
+		const window = this.agent.state.model.contextWindow;
+		const before = this.contextTokens();
+		if (!opts.force && !shouldCompact(before, window, this.compaction)) return false;
+		this.compacting = true;
+		this.compactReason = opts.reason ?? (opts.force ? "manual" : "threshold");
+		try {
+			return await this.compact(before, signal, opts.focus);
+		} catch (e) {
+			// A failed compaction leaves the session untouched; the run continues.
+			this.log(`compaction failed: ${(e as Error).message}`);
+			this.o.onCompaction?.({ phase: "failed", error: (e as Error).message });
+			const aborted = (e as Error).message === "aborted";
+			await this.plugins?.emit("session_compact_failed", { reason: this.compactReason, aborted, willRetry: this.compactReason === "overflow", fromExtension: false, ...(aborted ? {} : { errorMessage: (e as Error).message }) });
+			return false;
+		} finally {
+			this.compacting = false;
+		}
+	}
+
+	private async compact(tokensBefore: number, signal?: AbortSignal, focus?: string): Promise<boolean> {
+		this.persist();
+		const msgs = this.agent.state.messages;
+		// Checkpoint = every system message merged (base prompt + later updates such
+		// as a rules refresh), so nothing the model was told is lost by compaction.
+		const system = msgs.some((m) => m.role === "system") ? (getCurrentSystemMessage(msgs as never) as unknown as AgentMessage | undefined) : undefined;
+		// Skip the leading system message and a previous summary block.
+		let start = msgs[0]?.role === "system" ? 1 : 0;
+		if (msgs[start] && isSummaryMessage(msgs[start])) start++;
+		// keepRecentTokens (default 20k) can be larger than the window allows: a 24k window with
+		// a 16k reserve compacts at 8k, so keeping 20k means nothing is ever old enough and
+		// compaction silently never happens (the run then fails on "length"). Keep at most half
+		// of what may be in context.
+		const window = this.agent.state.model.contextWindow;
+		const room = window > 0 ? Math.max(1024, Math.floor((window - this.compaction.reserveTokens) / 2)) : this.compaction.keepRecentTokens;
+		const keep = Math.min(this.compaction.keepRecentTokens, room);
+		const cut = findCutIndex(msgs, keep, start);
+		if (cut < 0) return false;
+		// The kept boundary must be a persisted message (skip e.g. the unsaved recall block).
+		let k = cut;
+		while (k < msgs.length && !this.entryOf.get(msgs[k] as object)) k++;
+		const firstKeptEntryId = k < msgs.length ? this.entryOf.get(msgs[k] as object) : undefined;
+		if (!firstKeptEntryId) {
+			this.log("compaction skipped: first kept message has no session entry");
+			return false;
+		}
+		const prev = this.session.lastCompaction();
+		const toSummarize = msgs.slice(start, k).filter((m) => !this.recallMsgs.has(m as object));
+		// pi's session_before_compact: an extension may cancel or provide the summary.
+		let given: { summary: string; usage?: unknown } | undefined;
+		if (this.plugins?.hasHandlers("session_before_compact")) {
+			const preparation = { firstKeptEntryId, tokensBefore, messagesToSummarize: toSummarize, previousSummary: prev?.summary, isSplitTurn: false };
+			for (const r of await this.plugins.emit("session_before_compact", { preparation, branchEntries: this.session.branch(), customInstructions: focus, reason: this.compactReason, willRetry: this.compactReason === "overflow", signal })) {
+				const x = r as { cancel?: boolean; compaction?: { summary?: string; usage?: unknown } } | undefined;
+				if (x?.cancel) {
+					this.log("compaction cancelled by an extension");
+					return false;
+				}
+				if (x?.compaction?.summary) given = { summary: x.compaction.summary, usage: x.compaction.usage };
+			}
+		}
+		this.o.onCompaction?.({ phase: "start", tokensBefore, messages: toSummarize.length });
+		const files = fileLists(toSummarize, prev?.details);
+		const request = {
+			systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+			messages: [{ role: "user", content: [{ type: "text", text: summaryPrompt(serializeConversation(toSummarize), prev ? stripFiles(prev.summary) : undefined, focus, summaryMaxChars(this.o.env ?? process.env)) }], timestamp: Date.now() }],
+		};
+		const r = given ? { text: given.summary, usage: given.usage } : await this.summarizeRequest(request, "compact", signal);
+		const text = r.text;
+		// A summary is re-read on every turn after the compaction: keep it compact (the prompt
+		// asks for it; this is the hard stop for a model that writes a long one anyway).
+		const summary = capSummary(given ? text : text + formatFiles(files), summaryMaxChars(this.o.env ?? process.env));
+		const compactionId = this.session.appendCompaction({ summary, firstKeptEntryId, tokensBefore, systemMessage: system, details: files, usage: r.usage });
+		// Rebuild in-memory context exactly as a reload would: checkpoint + summary + kept.
+		const summaryMsg = { role: "user", content: `${SUMMARY_PREFIX}${summary}${SUMMARY_SUFFIX}`, timestamp: Date.now() } as AgentMessage;
+		this.written.add(summaryMsg as object);
+		// The merged system message lives in the compaction entry (checkpoint), not as a message.
+		if (system) this.written.add(system as object);
+		const kept = msgs.slice(k).filter((m) => m.role !== "system");
+		this.agent.state.messages = [...(system ? [system] : []), summaryMsg, ...kept];
+		const after = this.contextTokens();
+		this.o.onCompaction?.({ phase: "done", tokensBefore, tokensAfter: after, messages: toSummarize.length });
+		// pi's session_compact (pi-hindsight resets its per-session state on it).
+		await this.plugins?.emit("session_compact", { compactionEntry: this.session.getEntry(compactionId), fromExtension: !!given, reason: this.compactReason, willRetry: this.compactReason === "overflow" });
+		return true;
+	}
+
+	/**
+	 * One summarization request with the turn retry policy (pi retries summaries
+	 * too): a proxy blip must not fail a compaction or a branch summary.
+	 */
+	private async summarizeRequest(request: unknown, kind: string, signal?: AbortSignal): Promise<{ text: string; usage?: unknown }> {
+		// A stalled connection used to hang compaction until the whole turn was killed (rig4: one
+		// summary waited 20+ min after a socket hang-up). Each attempt gets its own time limit
+		// (TIM_AGENT_SUMMARY_TIMEOUT_MS, default 3 min); a timeout counts as a retryable error.
+		const limitMs = Number((this.o.env ?? process.env).TIM_AGENT_SUMMARY_TIMEOUT_MS) || 180_000;
+		const summarize = async () => {
+			const attempt = new AbortController();
+			const onOuter = () => attempt.abort();
+			signal?.addEventListener("abort", onOuter, { once: true });
+			const timer = setTimeout(() => attempt.abort(), limitMs);
+			try {
+				const r = (await this.models.completeSimple(this.agent.state.model, request as never, { ...this.requestOptions(), signal: attempt.signal, sessionId: `${this.session.id}-${kind}`, cacheRetention: "none" } as never)) as unknown as { stopReason?: string; errorMessage?: string };
+				// Aborted by our timer (not by the user): report it as a retryable network error.
+				if (r.stopReason === "aborted" && !signal?.aborted) return { ...r, stopReason: "error", errorMessage: `${kind} request timed out after ${Math.round(limitMs / 1000)}s (network timeout)` };
+				return r;
+			} finally {
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", onOuter);
+			}
+		};
+		let res = await summarize();
+		const env = this.o.env ?? process.env;
+		const { max, base, cap } = this.retryPolicy(env);
+		for (let attempt = 1; attempt <= max && res.stopReason === "error" && isRetryableAssistantError(res as never) && !signal?.aborted; attempt++) {
+			const delayMs = Math.min(base * 2 ** (attempt - 1), cap);
+			this.o.onRetry?.({ attempt, max, delayMs, error: res.errorMessage ?? "error" });
+			this.log(`${kind} retry ${attempt}/${max} in ${delayMs}ms: ${res.errorMessage}`);
+			const stopped = await new Promise<boolean>((done) => {
+				const t = setTimeout(() => done(false), delayMs);
+				signal?.addEventListener("abort", () => (clearTimeout(t), done(true)), { once: true });
+			});
+			if (stopped) break;
+			res = await summarize();
+		}
+		const r = res as unknown as { stopReason?: string; errorMessage?: string; content: Array<{ type: string; text?: string }>; usage?: unknown };
+		if (r.stopReason === "aborted") throw new Error("aborted");
+		if (r.stopReason === "error") throw new Error(r.errorMessage ?? "summarization error");
+		if (r.stopReason === "length") throw new Error("summary hit the token cap");
+		if (r.content.some((b) => b.type === "toolCall")) throw new Error("summarizer tried to call a tool");
+		const text = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+		if (!text) throw new Error("empty summary");
+		return { text, usage: r.usage };
+	}
+
+	/**
+	 * pi /tree with a branch summary: summarize the path being left (from the
+	 * current leaf back to the common ancestor with target), move the leaf to
+	 * target and append a branch_summary entry, so the next turn knows what
+	 * happened on the other branch. Without anything to summarize it just moves.
+	 */
+	async branchTo(targetId: string | null, o: { summarize: boolean; focus?: string; signal?: AbortSignal }): Promise<"summarized" | "moved" | "cancelled"> {
+		this.persist();
+		const left = this.session.abandonedPath(targetId);
+		const msgs = left.filter((e) => e.type === "message").map((e) => e.message as AgentMessage).filter((m) => m.role !== "system");
+		const oldLeafId = this.session.leafId;
+		// pi's session_before_tree: cancel, give the summary, or change its instructions.
+		let given: string | undefined;
+		if (this.plugins?.hasHandlers("session_before_tree")) {
+			const preparation = { targetId, oldLeafId, entriesToSummarize: left, userWantsSummary: o.summarize, customInstructions: o.focus };
+			for (const r of await this.plugins.emit("session_before_tree", { preparation, signal: o.signal })) {
+				const x = r as { cancel?: boolean; summary?: { summary?: string }; customInstructions?: string } | undefined;
+				if (x?.cancel) return "cancelled";
+				if (x?.summary?.summary) given = x.summary.summary;
+				if (x?.customInstructions) o = { ...o, focus: x.customInstructions };
+			}
+		}
+		const done = async (how: "summarized" | "moved", fromExtension = false) => {
+			await this.plugins?.emit("session_tree", { newLeafId: this.session.leafId, oldLeafId, ...(how === "summarized" ? { summaryEntry: this.session.getLeafEntry() } : {}), fromExtension });
+			return how;
+		};
+		if (!o.summarize || !msgs.length) {
+			this.moveTo(targetId);
+			return done("moved");
+		}
+		if (given) {
+			const files = fileLists(msgs);
+			this.session.branchWithSummary(targetId, given, files);
+			this.moveTo(this.session.leafId);
+			return done("summarized", true);
+		}
+		const files = fileLists(msgs);
+		const conversation = serializeConversation(msgs);
+		const instructions = o.focus ? `${BRANCH_SUMMARY_PROMPT}\n\nAdditional focus: ${o.focus}` : BRANCH_SUMMARY_PROMPT;
+		const request = {
+			systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+			messages: [{ role: "user", content: [{ type: "text", text: `<conversation>\n${conversation}\n</conversation>\n\n${instructions}` }], timestamp: Date.now() }],
+		};
+		const r = await this.summarizeRequest(request, "branch", o.signal);
+		this.session.branchWithSummary(targetId, BRANCH_SUMMARY_PREAMBLE + r.text + formatFiles(files), files, r.usage);
+		this.moveTo(this.session.leafId);
+		return done("summarized");
+	}
+
+	/** Switch model for the rest of the session (pi-compatible model_change entry). */
+	setModel(id: string): void {
+		const { provider: provId, spec } = this.resolveRef(id);
+		const models = this.registry(provId, spec);
+		const model = models.getModel(provId, spec.id);
+		if (!model) throw new Error(`model ${refOf(provId, spec.id)} unavailable`);
+		void this.keyFor(provId).catch(() => {}); // start fetching the key now
+		this.models = models;
+		this.providerId = provId;
+		this.agent.state.model = model;
+		this.modelId = refOf(provId, spec.id);
+		this.compaction = compactionSettings(provId, spec.id, this.o.env ?? process.env);
+		this.session.appendModelChange(provId, spec.id);
+	}
+
+	/** A model change the user made (picker, /model, Ctrl+P): plugins hear model_select. */
+	async selectModel(id: string): Promise<void> {
+		this.setModel(id);
+		await this.plugins?.emit("model_select", { model: this.pluginModel(this.modelId), source: "set" });
+	}
+
+	/** Thinking levels this model accepts (pi's getSupportedThinkingLevels). */
+	thinkingLevels(): Level[] {
+		return getSupportedThinkingLevels(this.agent.state.model as never) as Level[];
+	}
+
+	/** Next supported level after the current one (Shift+Tab); undefined if the model has none. */
+	cycleThinking(): Level | undefined {
+		const levels = this.thinkingLevels();
+		if (levels.length <= 1) return undefined;
+		const cur = levels.indexOf(this.agent.state.thinkingLevel as Level);
+		const next = levels[(cur + 1) % levels.length];
+		this.setThinking(next);
+		return next;
+	}
+
+	setThinking(level: string): void {
+		if (!LEVELS.includes(level as Level)) throw new Error(`thinking level must be one of ${LEVELS.join(", ")}`);
+		const previousLevel = this.agent.state.thinkingLevel;
+		this.agent.state.thinkingLevel = level as Level;
+		this.session.appendThinkingLevel(level);
+		if (previousLevel !== level) void this.plugins?.emit("thinking_level_select", { level, previousLevel });
+	}
+
+	/**
+	 * Load pi plugins (see pi-ext.ts), then build the runtime with their tools,
+	 * and emit session_start. Use this instead of `new Runtime()`.
+	 */
+	static async create(o: RunOptions): Promise<Runtime> {
+		const env = o.env ?? process.env;
+		// Built-in providers (pi-ai's list) and the llama.cpp router are looked up while the plugins
+		// load, not after: they are independent and each takes tens of ms.
+		const providersEarly = Promise.all([o.builtinProviders ?? signedInBuiltins(env, o.log), o.llamaProvider ?? (env.PI_OFFLINE === "1" ? undefined : import("./llama.ts").then((m) => m.llamaProvider(env)))]);
+		// pi takes no lock, so ask herdr whether a pi pane has this session open:
+		// two writers in one transcript fork it. TIM_AGENT_FORCE=1 overrides.
+		if (o.session && env.TIM_AGENT_FORCE !== "1") {
+			const file = findSessionFile(sessionsRootOf(env, o.cwd), o.session);
+			if (file) {
+				const real = (p: string) => {
+					try {
+						return realpathSync.native(p);
+					} catch {
+						return p;
+					}
+				};
+				const mine = real(file);
+				const pi = (await piSessionsInHerdr(env)).find((s) => real(s.path) === mine);
+				if (pi) throw new Error(`session ${o.session} is open in pi (herdr pane ${pi.pane}); quit pi there first, or open a copy (TIM_AGENT_FORCE=1 to override)`);
+			}
+		}
+		// -e paths load even with --no-extensions (pi).
+		const files = [...(o.noExtensions ? [] : pluginFiles(agentDir(env), env)), ...(o.extensions ?? []).filter((e) => !e.startsWith("builtin:")).flatMap((e) => resolvePlugin((o.cwd, e.replace(/^~(?=\/)/, process.env.HOME ?? "~")), agentDir(env)))];
+		let rt: Runtime | undefined;
+		let host: PiExtensionHost | undefined;
+		if (files.length) {
+			host = new PiExtensionHost({
+				cwd: o.cwd,
+				mode: o.mode ?? "print",
+				isIdle: () => !rt?.agent.state.isStreaming,
+				// The session exists only after construction; plugins read it lazily.
+				session: {
+					getSessionId: () => rt?.session.id ?? "",
+					getSessionFile: () => rt?.session.path,
+					getEntries: () => (rt?.session.getEntries() ?? []) as never,
+					getEntry: (id: string) => rt?.session.getEntry(id),
+					getLeafEntry: () => rt?.session.getLeafEntry(),
+					getLeafId: () => rt?.session.leafId ?? null,
+					buildSessionProjection: () => rt?.session.projection() ?? { messages: [], entries: [] },
+					getCwd: () => o.cwd,
+					getSessionDir: () => (rt ? dirname(rt.session.path) : ""),
+					getSessionName: () => rt?.session.settings().name,
+					getHeader: () => rt?.session.header,
+					getBranch: () => rt?.session.branch() ?? [],
+					getLabel: (id: string) => rt?.session.labels().get(id),
+				},
+				ui: o.pluginUi ?? { notify: (m) => (o.log ?? (() => {}))(m) },
+				onChange: o.onPluginChange,
+				onDisplay: o.onPluginDisplay,
+				log: o.log,
+			});
+			host.cliFlags = o.extFlags ?? {};
+			await host.load(files);
+		}
+		// pi's project_trust: for a folder with project config (.pi, .agents/skills) whose trust is not
+		// set for this run, the first extension answering yes/no decides; remember saves it.
+		if (host?.hasHandlers("project_trust") && env.TIM_AGENT_TRUST === undefined && (fileExists(join(o.cwd, ".pi")) || fileExists(join(o.cwd, ".agents", "skills")))) {
+			for (const r of await host.emit("project_trust", { cwd: o.cwd })) {
+				const t = (r as { trusted?: string; remember?: boolean } | undefined)?.trusted;
+				if (t !== "yes" && t !== "no") continue;
+				if ((r as { remember?: boolean }).remember) setTrusted(o.cwd, t === "yes", env);
+				o = { ...o, env: { ...env, TIM_AGENT_TRUST: t === "yes" ? "1" : "0" } };
+				break;
+			}
+		}
+		// pi: a --flag that no extension registered is an error.
+		const unknown = Object.keys(o.extFlags ?? {}).filter((f) => !host?.flagDefs.has(f));
+		if (unknown.length) throw new Error(`unknown option ${unknown.map((f) => `--${f}`).join(", ")}${host ? "" : " (no extension registers it)"}`);
+		const [builtins, llama] = await providersEarly;
+		rt = new Runtime({ ...o, plugins: host, builtinProviders: builtins, llamaProvider: llama });
+		rt.wirePlugins();
+		o.onRuntime?.(rt);
+		await host?.emit("session_start", { reason: o.startReason ?? (o.session || o.sessionStore ? "resume" : "startup"), ...(o.previousSessionFile ? { previousSessionFile: o.previousSessionFile } : {}) });
+		// pi's resources_discover: extensions add skill and prompt paths after session_start.
+		if (host?.hasHandlers("resources_discover")) await rt.discoverResources("startup");
+		return rt;
+	}
+
+	/** Stop the current run, including a pending retry backoff. Use instead of agent.abort(). */
+	abort(): void {
+		this.retryAbort?.abort();
+		this.agent.abort();
+	}
+
+	/**
+	 * Transient failures (connection reset, 5xx, rate limit...): drop the failed
+	 * reply from context (context_edit, as pi) and continue from the same point,
+	 * with exponential backoff. Context overflow is handled by compaction instead.
+	 */
+	private async retryTransient(): Promise<void> {
+		const env = this.o.env ?? process.env;
+		const { max, base, cap } = this.retryPolicy(env);
+		for (let attempt = 1; attempt <= max; attempt++) {
+			const failed = this.agent.state.messages.at(-1) as (AgentMessage & { stopReason?: string; errorMessage?: string }) | undefined;
+			if (failed?.role !== "assistant" || failed.stopReason !== "error") return;
+			if (isContextOverflow(failed as never, this.agent.state.model.contextWindow)) return;
+			if (!isRetryableAssistantError(failed as never)) return;
+			const delayMs = Math.min(base * 2 ** (attempt - 1), cap);
+			this.o.onRetry?.({ attempt, max, delayMs, error: failed.errorMessage ?? "error" });
+			this.log(`retry ${attempt}/${max} in ${delayMs}ms: ${failed.errorMessage}`);
+			this.retryAbort = new AbortController();
+			const aborted = await new Promise<boolean>((done) => {
+				const sig = this.retryAbort!.signal;
+				const t = setTimeout(() => done(false), delayMs);
+				sig.addEventListener("abort", () => (clearTimeout(t), done(true)), { once: true });
+			});
+			this.retryAbort = undefined;
+			if (aborted) return; // Esc during the wait: keep the error, stop.
+			this.persist();
+			const id = this.entryOf.get(failed as object);
+			if (id) this.session.appendOmit(id);
+			this.agent.state.messages = this.agent.state.messages.slice(0, -1);
+			await this.agent.continue();
+		}
+	}
+
+	async shutdown(o: { reason?: string; targetSessionFile?: string } = { reason: "quit" }): Promise<void> {
+		this.mcp?.close();
+		await this.plugins?.shutdown(o);
+	}
+
+	/** Release this session (lock, plugins, MCP) before the process switches to another one. */
+	async close(o: { reason?: string; targetSessionFile?: string } = { reason: "quit" }): Promise<void> {
+		this.abort();
+		await this.shutdown(o);
+		unlockSession(this.session.path);
+	}
+
+	/** Optional tools, each only when its backend exists here. TIM_AGENT_TOOLS=core drops them all. */
+	private hindsightPluginEnabled(env: NodeJS.ProcessEnv): boolean {
+		return pluginSpecs(env).some((s) => /^(npm|pkg):pi-hindsight\b/.test(s));
+	}
+
+	private extraTools(provider: ProviderSpec | undefined, env: NodeJS.ProcessEnv) {
+		if (env.TIM_AGENT_TOOLS === "core") return [];
+		const out = provider ? [...webTools({ baseUrl: provider.baseUrl, apiKey: () => this.homeKey() })] : [];
+		const hs = this.hindsightPluginEnabled(env) ? undefined : loadHindsight(env);
+		if (hs) out.push(...hindsightTools(hs));
+		const dictate = dictateScript(env);
+		if (dictate) out.push(transcribeTool(dictate));
+		return out;
+	}
+
+	/**
+	 * pi /tree: move the session leaf to an entry (null = before the first one)
+	 * and rebuild the model context from that branch. Everything loaded from the
+	 * file counts as written, so nothing is appended twice.
+	 */
+	moveTo(entryId: string | null): void {
+		this.session.setLeaf(entryId);
+		const ctx = this.session.context();
+		ctx.messages.forEach((m, i) => {
+			const id = ctx.entryIds[i];
+			if (id) this.entryOf.set(m as object, id);
+			this.written.add(m as object);
+		});
+		this.agent.state.messages = ctx.messages;
+	}
+
+	private turnIndex = 0;
+	/** The live context changed outside the loop (plugin context edits): resend it on the next request. */
+	private contextDirty = false;
+
+	/** Outcome of an assistant message, in pi's terms. */
+	private outcome(m: AgentMessage | undefined): "completed" | "error" | "aborted" {
+		const r = (m as { stopReason?: string } | undefined)?.stopReason;
+		return r === "aborted" ? "aborted" : r === "error" ? "error" : "completed";
+	}
+
+	/**
+	 * Run a pi boundary event and apply what plugins return: context_edit
+	 * entries change the live context too (not only the file), custom_message
+	 * entries are shown and kept. Returns true when a plugin asked to continue.
+	 */
+	private async boundary(event: "turn_end" | "agent_before_settle", extra: Record<string, unknown>): Promise<boolean> {
+		if (!this.plugins) return false;
+		this.persist();
+		const last = [...this.agent.state.messages].reverse().find((m) => m.role === "assistant");
+		const r = await this.plugins.emitBoundary(event, {
+			...extra,
+			messageEntryId: last ? this.entryOf.get(last as object) : undefined,
+			outcome: this.outcome(last),
+			context: { contextMessages: this.agent.state.messages },
+		});
+		let edited = false;
+		for (const e of r.entries) {
+			if (e.type === "context_edit" && typeof e.targetId === "string") {
+				this.session.appendContextEdit(e.targetId, (e.replacement ?? null) as never);
+				edited = true;
+			} else if (e.type === "custom_message") {
+				this.session.appendCustomMessage(e as never);
+				if (e.display !== false) this.o.onPluginDisplay?.(String(e.customType), e.details, e.content);
+			}
+		}
+		if (edited) {
+			this.syncContextFromSession();
+			this.contextDirty = true;
+		}
+		return r.continue;
+	}
+
+	/** Rebuild the in-memory context from the session (after context edits), keeping the system message. */
+	private syncContextFromSession(): void {
+		const ctx = this.session.context();
+		const sys = this.agent.state.messages.filter((m) => m.role === "system" && !ctx.messages.includes(m));
+		ctx.messages.forEach((m, i) => {
+			const id = ctx.entryIds[i];
+			if (id) this.entryOf.set(m as object, id);
+			this.written.add(m as object);
+		});
+		const hasSys = ctx.messages.some((m) => m.role === "system");
+		this.agent.state.messages = hasSys ? ctx.messages : [...sys, ...ctx.messages];
+	}
+
+	/** A registered virtual model for provider/id (pi.registerVirtualModel). */
+	private virtualOf(provider: string, id: string): Record<string, unknown> | undefined {
+		return this.plugins?.virtualModels.get(`${provider}/${id}`);
+	}
+
+	/** Router state per branch (pi keeps it on the session branch as a custom entry). */
+	private routerState(key: string): unknown {
+		let st: unknown;
+		for (const e of this.session.branch() as Array<{ type: string; customType?: string; data?: { key?: string; state?: unknown } }>) if (e.type === "custom" && e.customType === "virtual-model-state" && e.data?.key === key) st = e.data.state;
+		return st;
+	}
+
+	/** Run a virtual model's route() for one request: the physical model, its level, and a registry for it. */
+	private async routeVirtual(vm: Record<string, unknown>, c: { messages: AgentMessage[] }, level: string | undefined, signal?: AbortSignal) {
+		const key = `${vm.provider}/${vm.id}`;
+		const msgs = c.messages ?? [];
+		const lastAssistant = [...msgs].reverse().find((m) => m.role === "assistant" && (m as { stopReason?: string }).stopReason !== "error") as { provider?: string; model?: string; thinkingLevel?: string } | undefined;
+		const lastUser = [...msgs].reverse().find((m) => m.role === "user" || m.role === "toolResult" || m.role === "assistant");
+		const reason = lastUser?.role === "user" ? "user" : "continuation";
+		const previous = lastAssistant?.provider && lastAssistant.model ? { model: this.pluginModel(`${lastAssistant.provider}/${lastAssistant.model}`), thinkingLevel: lastAssistant.thinkingLevel } : undefined;
+		const prevState = this.routerState(key);
+		const req = { model: this.pluginModel(this.modelId), thinkingLevel: level ?? "off", reason, previous, state: prevState, messages: msgs, signal };
+		const r = (await (vm.route as (r: unknown, ctx: unknown) => unknown)(req, this.plugins!.context)) as { model?: { provider?: string; id?: string }; thinkingLevel?: string; state?: unknown } | undefined;
+		if (!r?.model?.id) throw new Error(`virtual model ${key}: route() returned no model`);
+		if (r.model.provider && this.virtualOf(r.model.provider, r.model.id)) throw new Error(`virtual model ${key}: cannot route to another virtual model`);
+		if (r.state !== undefined && r.state !== prevState) this.session.appendCustom("virtual-model-state", { key, state: r.state });
+		const { provider, spec } = this.resolveRef(r.model.id, r.model.provider);
+		const registry = this.registry(provider, spec);
+		const model = registry.getModel(provider, spec.id);
+		if (!model) throw new Error(`virtual model ${key}: ${provider}/${spec.id} is not available`);
+		const lvl = !model.reasoning ? "off" : r.thinkingLevel ?? "medium";
+		return { registry, model, thinkingLevel: lvl };
+	}
+
+	/** Virtual models join the catalog under their provider (a placeholder model the router dispatches from). */
+	virtualModelsChanged(): void {
+		for (const [key, vm] of this.plugins?.virtualModels ?? []) {
+			const provider = String(vm.provider);
+			const spec: ModelSpec = { id: String(vm.id), name: String(vm.name ?? vm.id), contextWindow: (vm.contextWindow as number) ?? 200_000, maxTokens: (vm.maxTokens as number) ?? 32_000, reasoning: ((vm.thinkingLevels as string[]) ?? ["off"]).some((l) => l !== "off"), input: (vm.input as Array<"text" | "image">) ?? ["text", "image"] };
+			const p = this.catalog.providers[provider] ?? (this.catalog.providers[provider] = { baseUrl: "http://virtual.invalid", name: provider, models: [], api: "openai-completions" });
+			p.models = [...p.models.filter((m) => m.id !== spec.id), spec];
+			this.virtualKeys.add(key);
+		}
+		// Unregistered ones leave the catalog.
+		for (const key of [...this.virtualKeys]) {
+			if (this.plugins?.virtualModels.has(key)) continue;
+			const [provider, ...rest] = key.split("/");
+			const p = this.catalog.providers[provider];
+			if (p) p.models = p.models.filter((m) => m.id !== rest.join("/"));
+			this.virtualKeys.delete(key);
+		}
+	}
+	private virtualKeys = new Set<string>();
+
+	/** pi-style model objects for plugins: { provider, id, ... } from models.json, plus aliases the router knows. */
+	private pluginModel(id: string): Record<string, unknown> {
+		const { provider, spec } = this.resolveRef(id);
+		return { ...(this.models.getModel(provider, spec.id) ?? {}), provider, id: spec.id, name: spec.name ?? spec.id };
+	}
+
+	/** What plugins get as ctx.modelRegistry (the subset pi plugins use). */
+	private pluginRegistry() {
+		const listed = () => this.modelIds().map((id) => this.pluginModel(id));
+		return {
+			getAvailable: () => listed(),
+			getAll: () => listed(),
+			find: (provider: string, id: string) => (this.catalog.providers[provider] ? this.pluginModel(`${provider}/${id}`) : undefined),
+			getProvider: (p: string) => (this.catalog.providers[p] ? { id: p, baseUrl: this.catalog.providers[p].baseUrl } : undefined),
+			refresh: async () => {
+				this.reloadProvider();
+				return { refreshed: Object.keys(this.catalog.providers) };
+			},
+			// One-off completions (refusal-fallback's judge): any alias, own registry.
+			streamSimple: (m: { id: string; provider?: string }, context: unknown, opts?: unknown) => {
+				const { provider, spec } = this.resolveRef(m.id, m.provider);
+				const reg = this.registry(provider, spec);
+				return reg.streamSimple(reg.getModel(provider, spec.id)!, context as never, opts as never);
+			},
+		};
+	}
+
+	/** Providers extensions registered (pi.registerProvider), kept across models.json reloads. */
+	private extProviders = new Map<string, ProviderSpec>();
+
+	/** After /login or /logout: re-read auth.json for signed-in pi-ai providers, then the catalog. */
+	async reloadAuth(): Promise<void> {
+		const env = this.o.env ?? process.env;
+		this.o.builtinProviders = await signedInBuiltins(env, this.log);
+		this.o.llamaProvider = await import("./llama.ts").then((m) => m.llamaProvider(env));
+		this.keys.delete("llama.cpp");
+		this.reloadProvider();
+	}
+
+	/** Re-read models.json (models-refresh): new models, base URL, metadata. */
+	reloadProvider(): void {
+		const env = this.o.env ?? process.env;
+		this.catalog = safeCatalog(modelsPath(env), this.log);
+		for (const [id, p] of this.extProviders) this.catalog.providers[id] = p;
+		this.addBuiltins();
+		this.virtualKeys.clear();
+		this.virtualModelsChanged();
+		(this as { provider: ProviderSpec | undefined }).provider = this.catalog.providers[HOME_PROVIDER];
+		const { provider, spec } = this.resolveRef(this.modelId);
+		this.models = this.registry(provider, spec);
+		const model = this.models.getModel(provider, spec.id);
+		if (model) this.agent.state.model = model;
+	}
+
+	/** pi's auth.json, shared with pi (same lock). */
+	private credentials_?: FileCredentialStore;
+	private get credentials(): FileCredentialStore {
+		this.credentials_ ??= new FileCredentialStore(authPath(this.o.env ?? process.env));
+		return this.credentials_;
+	}
+
+	/** Signed-in pi-ai providers (openai-codex, ...), unless models.json defines the same id. */
+	private addBuiltins(): void {
+		if (this.o.llamaProvider && !this.catalog.providers["llama.cpp"]) this.catalog.providers["llama.cpp"] = this.o.llamaProvider;
+		for (const b of this.o.builtinProviders ?? []) {
+			if (this.catalog.providers[b.id]) continue;
+			this.catalog.providers[b.id] = { baseUrl: "", name: b.name, models: b.models, builtin: b.provider };
+		}
+	}
+
+	/** Give the plugin host what it needs from the runtime (model, thinking, sending, sessions). */
+	private wirePlugins(): void {
+		const host = this.plugins;
+		if (!host) return;
+		const self = this;
+		const registry = this.pluginRegistry();
+		Object.assign(host.rt, {
+			model: () => ({ ...this.pluginModel(this.modelId) }) as { provider: string; id: string },
+			thinkingLevel: () => String(this.agent.state.thinkingLevel),
+			setModel: async (m: { provider?: string; id: string }) => {
+				try {
+					this.setModel(m.provider && m.provider !== HOME_PROVIDER ? `${m.provider}/${m.id}` : m.id);
+					await host.emit("model_select", { model: this.pluginModel(this.modelId), source: "extension" });
+					return true;
+				} catch {
+					return false;
+				}
+			},
+			setThinkingLevel: (l: string) => this.setThinking(l),
+			get modelRegistry() {
+				return registry;
+			},
+			scopedModels: () => (loadUserSettings(this.o.env ?? process.env).scopedModels ?? []).map((id) => ({ model: self.pluginModel(id) })),
+			abort: () => this.abort(),
+			appendEntry: (customType: string, data?: unknown) => {
+				this.persist();
+				this.session.appendCustom(customType, data);
+			},
+			appendUsage: (r: { kind: string; provider?: string; model?: string; usage: unknown; note?: string }) => {
+				this.persist();
+				this.session.appendUsage(r);
+			},
+			setSessionName: (n: string) => this.rename(n),
+			getSessionName: () => this.session.settings().name,
+			setLabel: (id: string, label: string | undefined) => this.session.setLabel(id, label),
+			activeTools: () => this.agent.state.tools.map((t) => t.name),
+			allTools: () => this.allToolDefs().map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
+			setActiveTools: (names: string[]) => {
+				const want = new Set(names);
+				this.agent.state.tools = this.allToolDefs().filter((t) => want.has(t.name));
+			},
+			commands: () => [
+				...[...host.commands.values()].map((c) => ({ name: c.name, description: c.description, source: "extension" })),
+				...this.templates.map((t) => ({ name: t.name, description: t.description, source: "prompt" })),
+				...this.skills.map((sk) => ({ name: `skill:${sk.name}`, description: sk.description, source: "skill" })),
+			],
+			settings: () => ({ ...piSettings(this.o.env ?? process.env) }),
+			compact: (opts?: { customInstructions?: string; onComplete?: (r: unknown) => void; onError?: (e: Error) => void }) => {
+				this.maybeCompact(undefined, { force: true, focus: opts?.customInstructions }).then(
+					(ok) => opts?.onComplete?.({ compacted: ok }),
+					(e) => opts?.onError?.(e as Error),
+				);
+			},
+			waitForIdle: async () => {
+				while (this.agent.state.isStreaming || this.retryAbort) await new Promise((r) => setTimeout(r, 50));
+			},
+			contextUsage: () => {
+				const w = this.agent.state.model.contextWindow;
+				const t = this.contextTokens();
+				return { tokens: t, contextWindow: w, percent: w ? (t / w) * 100 : null };
+			},
+			systemPrompt: () => this.agent.state.systemPrompt || getCurrentSystemPrompt(this.agent.state.messages as never),
+			systemPromptOptions: () => {
+				const env = this.o.env ?? process.env;
+				const tools = this.agent.state.tools;
+				return {
+					customPrompt: this.o.systemPrompt ? readMaybeFile(this.o.systemPrompt, this.o.cwd) : systemMdBase(this.o.cwd, agentDir(env), isTrusted(this.o.cwd, env)),
+					selectedTools: tools.map((t) => t.name),
+					hiddenTools: [],
+					toolSnippets: Object.fromEntries(tools.map((t) => [t.name, String(t.description ?? "").split("\n")[0]])),
+					toolGuidelines: {},
+					promptGuidelines: [],
+					sections: {},
+					appendSystemPrompt: this.o.appendSystemPrompt ?? [],
+					cwd: this.o.cwd,
+					contextFiles: this.o.noContextFiles ? [] : contextFiles(this.o.cwd, agentDir(env), env).map((f) => ({ path: f.path, content: f.text })),
+					skills: this.skills.map((sk) => ({ ...sk })),
+				};
+			},
+			isProjectTrusted: () => isTrusted(this.o.cwd, this.o.env ?? process.env),
+			registerMcpServer: (name: string, config: Record<string, unknown>, source: string) => {
+				if (!this.mcp) throw new Error("MCP is off (--no-mcp)");
+				void this.mcp.register({ ...(config as object), name, source: `extension:${source}` } as never).catch((e) => this.log(`MCP ${name}: ${(e as Error).message}`));
+				void host.emit("mcp_servers_change", { servers: this.mcp.servers() });
+			},
+			unregisterMcpServer: (name: string) => {
+				this.mcp?.unregister(name);
+				void host.emit("mcp_servers_change", { servers: this.mcp?.servers() ?? [] });
+			},
+			mcpServers: () => (this.mcp?.servers() ?? []).map((x) => ({ ...x })),
+			registerProvider: (p: Record<string, unknown>) => {
+				const { id, spec } = providerFromExtension(p);
+				this.extProviders.set(id, spec);
+				this.catalog.providers[id] = spec;
+				this.keys.delete(id);
+			},
+			unregisterProvider: (id: string) => {
+				if (!this.extProviders.delete(id)) return;
+				this.reloadProvider();
+			},
+		});
+		host.flushPending();
+	}
+
+	/** Model ids the LiteLLM router serves (GET /v1/models). */
+	async routerModels(): Promise<string[]> {
+		if (!this.provider) return [];
+		const r = await fetch(`${this.provider.baseUrl.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${await this.homeKey()}` }, signal: AbortSignal.timeout(8000) });
+		if (!r.ok) throw new Error(`HTTP ${r.status}`);
+		return ((await r.json()) as { data?: Array<{ id: string }> }).data?.map((m) => m.id).sort() ?? [];
+	}
+
+	/** Model ids from models.json, for the picker. */
+	/** Every selectable model: litellm by name, other providers as provider/model. */
+	modelIds(): string[] {
+		return catalogRefs(this.catalog);
+	}
+
+	/** Model reference -> provider + spec. Unknown names are router aliases on litellm. */
+	resolveRef(ref: string, provider?: string): { provider: string; spec: ModelSpec } {
+		const r = parseRef(this.catalog, normalizeModelId(ref), provider);
+		const p = this.catalog.providers[r.provider];
+		return { provider: r.provider, spec: p.models.find((m) => m.id === r.id) ?? { id: r.id } };
+	}
+
+	/** The litellm key (await: the first call may wait for the key command). */
+	homeKey(): Promise<string> {
+		if (this.apiKeyNow !== undefined) return Promise.resolve(this.apiKeyNow);
+		if (!this.provider) throw new Error("this needs a LiteLLM provider: add `litellm` to models.json (see README, First run)");
+		if (!this.apiKeyP) {
+			this.apiKeyP = runKeyCommandAsync(this.provider.apiKey!.slice(1).trim()).then((k) => (this.apiKeyNow = k));
+		}
+		// A failed command is retried on the next request instead of failing the session (pi).
+		return this.apiKeyP.catch((e) => {
+			this.apiKeyP = undefined;
+			throw e;
+		});
+	}
+
+	/** Key per provider, fetched once on first use. */
+	private keyFor(provider: string): Promise<string> {
+		// --api-key: this run's key for the provider picked at startup (pi: not saved).
+		if (this.o.apiKey && provider === this.startProvider) return Promise.resolve(this.o.apiKey);
+		if (provider === HOME_PROVIDER) return this.homeKey();
+		let k = this.keys.get(provider);
+		if (!k) {
+			k = providerKeyAsync(this.catalog.providers[provider], this.o.env ?? process.env);
+			k.catch(() => this.keys.delete(provider));
+			this.keys.set(provider, k);
+		}
+		return k;
+	}
+
+	private registry(provider: string, spec: ModelSpec) {
+		return buildRegistry(this.catalog, (p) => this.keyFor(p), [{ provider, spec }], this.credentials);
+	}
+
+	/** Resume command for OSC 7577 (pi-compatible flags). */
+	resumeArgv(): string[] {
+		// A plain command name: herdr rejects paths ("invalid_resume_argv"), and
+		// the installed bin is on PATH wherever tim-agent was started from.
+		return [process.env.TIM_AGENT_BIN || "tim-agent", "--session", this.session.id];
+	}
+
+	/**
+	 * pi's `!command` / `!!command`: run it in the shell here and record it as a
+	 * bashExecution message (sent to the model with the next prompt unless `!!`).
+	 * Extensions may take it over through user_bash ({ result } or { operations }).
+	 */
+	async userBash(command: string, excludeFromContext: boolean, o: { signal?: AbortSignal; onOutput?: (chunk: string) => void } = {}): Promise<BashExecution> {
+		const env = this.o.env ?? process.env;
+		let result: { output: string; exitCode: number | undefined; cancelled: boolean; truncated: boolean; fullOutputPath?: string } | undefined;
+		let ops: { exec(cmd: string, cwd: string, opts: { onData?: (b: Buffer) => void; signal?: AbortSignal }): Promise<{ exitCode: number | null }> } | undefined;
+		for (const r of (await this.plugins?.emit("user_bash", { command, excludeFromContext, cwd: this.o.cwd })) ?? []) {
+			const x = r as { result?: typeof result; operations?: typeof ops } | undefined;
+			if (x?.result) {
+				result = x.result;
+				break;
+			}
+			if (x?.operations) {
+				ops = x.operations;
+				break;
+			}
+		}
+		if (!result) {
+			const sh = this.shellContext(env);
+			let out = "";
+			const onData = (b: Buffer | string) => {
+				const t = b.toString();
+				out += t;
+				o.onOutput?.(t);
+			};
+			let exitCode: number | undefined;
+			let cancelled = false;
+			if (ops) {
+				const r = await ops.exec(command, this.o.cwd, { onData: (b) => onData(b), signal: o.signal });
+				exitCode = r.exitCode ?? undefined;
+				cancelled = !!o.signal?.aborted;
+			} else {
+				const vars = sh.vars();
+				const childEnv = toolEnv(process.env);
+				for (const [k, v] of Object.entries(vars)) if (v === undefined) delete childEnv[k];
+				else childEnv[k] = v;
+				exitCode = await new Promise<number | undefined>((done) => {
+					const child = spawnProc(sh.shell || "bash", ["-lc", sh.prefix ? `${sh.prefix}\n${command}` : command], { cwd: this.o.cwd, env: childEnv, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+					child.stdout?.on("data", onData);
+					child.stderr?.on("data", onData);
+					const kill = () => {
+						cancelled = true;
+						try {
+							if (child.pid) process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGTERM");
+						} catch {}
+					};
+					o.signal?.addEventListener("abort", kill, { once: true });
+					child.on("error", (e) => {
+						out += e.message;
+						done(127);
+					});
+					child.on("close", (code) => done(code ?? undefined));
+				});
+			}
+			// pi keeps the last part of long output and says so.
+			const MAX = 50 * 1024;
+			const truncated = out.length > MAX;
+			result = { output: (truncated ? out.slice(-MAX) : out).replace(/\n+$/, ""), exitCode, cancelled, truncated };
+		}
+		const msg: BashExecution = { role: "bashExecution", command, output: result.output, exitCode: result.exitCode, cancelled: result.cancelled, truncated: result.truncated, ...(result.fullOutputPath ? { fullOutputPath: result.fullOutputPath } : {}), ...(excludeFromContext ? { excludeFromContext: true } : {}), timestamp: Date.now() };
+		this.agent.state.messages = [...this.agent.state.messages, msg as never];
+		this.persist();
+		return msg;
+	}
+
+	/** One user prompt, to completion. Returns the final assistant text. */
+	async prompt(text: string, images: Array<{ type: "image"; data: string; mimeType: string }> = []): Promise<string> {
+		this.loopGuard.reset();
+		this.reporter.status("working", { msg: this.session.settings().name });
+		await this.maybeCompact();
+		const memory = this.hindsight ? await this.hindsight.recall(text) : "";
+		const input: AgentMessage[] = [];
+		if (memory) {
+			const m = { role: "user", content: memory, timestamp: Date.now() } as AgentMessage;
+			this.recallMsgs.add(m as object);
+			input.push(m);
+		}
+		// pi enableSkillCommands: false turns /skill:name off (the text goes as typed).
+		const skillCmds = piSettings(this.o.env ?? process.env).enableSkillCommands !== false;
+		const body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
+		// pi images.blockImages: attachments are not sent.
+		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
+		// Attached images (Ctrl+V paste, @file.png): content blocks like pi's.
+		const userMsg = { role: "user", content: images.length ? [{ type: "text", text: body }, ...images] : body, timestamp: Date.now() } as AgentMessage;
+		input.push(userMsg);
+		if (this.plugins) {
+			await this.plugins.emit("input", { text, source: "interactive" });
+			// pi order: user message, then what before_agent_start injects
+			// (persisted as custom_message, so pi reloads it the same way).
+			this.persist(); // pending system message of a new session goes first
+			this.entryOf.set(userMsg as object, this.session.appendMessage(userMsg));
+			this.written.add(userMsg as object);
+			for (const inj of await this.plugins.beforeAgentStart(text)) {
+				this.session.appendCustomMessage(inj);
+				if (inj.display !== false) this.o.onPluginDisplay?.(inj.customType, inj.details, inj.content);
+				const m = { role: "user", content: inj.content, timestamp: Date.now() } as AgentMessage;
+				this.written.add(m as object);
+				input.push(m);
+			}
+		}
+		const run: AgentMessage[] = [];
+		const unsub = this.agent.subscribe((e) => {
+			if (e.type === "message_end" && !this.recallMsgs.has(e.message as object)) run.push(e.message);
+		});
+		this.turnIndex = 0;
+		await this.plugins?.emit("agent_start", {});
+		try {
+			await this.agent.prompt(input);
+			// Overflow recovery (one attempt, as pi): omit the failed answer from
+			// context, compact, then continue from the same user input.
+			const failed = this.agent.state.messages.at(-1);
+			if (failed?.role === "assistant" && isContextOverflow(failed as never, this.agent.state.model.contextWindow)) {
+				this.persist();
+				const id = this.entryOf.get(failed as object);
+				if (id) this.session.appendOmit(id);
+				this.agent.state.messages = this.agent.state.messages.slice(0, -1);
+				this.log("context overflow: compacting and retrying");
+				if (await this.maybeCompact(undefined, { force: true, reason: "overflow" })) await this.agent.continue();
+				else this.agent.state.messages = [...this.agent.state.messages, failed];
+			}
+			await this.retryTransient();
+			// pi's agent_before_settle: a plugin may append entries and ask for one
+			// more request (refusal-fallback after an errored or empty answer). Bounded.
+			for (let k = 0; k < 6 && this.plugins?.hasHandlers("agent_before_settle"); k++) {
+				if (!(await this.boundary("agent_before_settle", {}))) break;
+				const lastMsg = this.agent.state.messages.at(-1);
+				if (lastMsg?.role === "assistant" && this.outcome(lastMsg) !== "completed") this.agent.state.messages = this.agent.state.messages.slice(0, -1);
+				if (this.agent.state.messages.at(-1)?.role === "assistant") break; // nothing to continue from
+				await this.agent.continue();
+			}
+		} finally {
+			unsub();
+			this.persist();
+		}
+		// The recall block must not grow the conversation turn after turn.
+		if (memory) this.agent.state.messages = this.agent.state.messages.filter((m) => !this.recallMsgs.has(m as object));
+		const last = [...run].reverse().find((m) => m.role === "assistant") as
+			| { content: Array<{ type: string; text?: string }>; stopReason?: string; errorMessage?: string }
+			| undefined;
+		const answer = (last?.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("\n").trim();
+		if (last?.stopReason === "error") {
+			this.reporter.status("error", { msg: last.errorMessage ?? "error" });
+		} else {
+			this.reporter.status("done", { msg: this.session.settings().name });
+		}
+		this.reporter.resume(this.resumeArgv(), this.o.cwd);
+		this.hindsight?.retain(this.session.id, text, transcript(run));
+		if (this.plugins) {
+			await this.plugins.emit("agent_end", { messages: run });
+			await this.plugins.emit("agent_settled", { aborted: last?.stopReason === "aborted" });
+		}
+		return answer;
+	}
+}
+
+/** First definition of a tool name wins (core tools over plugin duplicates). */
+/**
+ * One short line for the pane status: the tool and what it works on.
+ * bash: the command (first line, 60 chars); file tools: the path relative
+ * to cwd; others: the tool name with a short first string argument.
+ */
+export function activityOf(name: string, args: Record<string, unknown>, cwd?: string): string {
+	const short = (s: string, n = 60) => {
+		const one = s.split("\n").find((l) => l.trim())?.trim() ?? "";
+		return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+	};
+	const rel = (p: string) => (cwd && p.startsWith(`${cwd}/`) ? p.slice(cwd.length + 1) : p.replace(/^\/Users\/[^/]+|^\/home\/[^/]+/, "~"));
+	if (name === "bash") return `bash ${short(String(args.command ?? ""))}`.trimEnd();
+	if (typeof args.path === "string") return `${name} ${short(rel(args.path))}`;
+	if (Array.isArray(args.paths)) return `${name} ${args.paths.length} files`;
+	if (typeof args.url === "string") return `${name} ${short(args.url.replace(/^https?:\/\//, ""), 50)}`;
+	if (typeof args.query === "string") return `${name} ${short(args.query, 50)}`;
+	if (typeof args.pattern === "string") return `${name} ${short(args.pattern, 50)}`;
+	return name;
+}
+
+function dedupeTools<T extends { name: string }>(tools: T[]): T[] {
+	const seen = new Set<string>();
+	return tools.filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)));
+}
+
+/** Compact text transcript of one run, for Hindsight retain. */
+export function transcript(msgs: AgentMessage[]): string {
+	const out: string[] = [];
+	for (const m of msgs as Array<{ role: string; content: unknown; toolName?: string }>) {
+		if (m.role === "system") continue;
+		const parts = typeof m.content === "string" ? [m.content] : ((m.content as Array<{ type: string; text?: string; name?: string; arguments?: unknown }>) ?? []).map((c) =>
+			c.type === "text" ? c.text ?? "" : c.type === "toolCall" ? `[tool ${c.name} ${JSON.stringify(c.arguments).slice(0, 300)}]` : "",
+		);
+		const body = parts.join("\n").trim();
+		if (!body) continue;
+		const who = m.role === "toolResult" ? `tool(${m.toolName})` : m.role;
+		out.push(`${who}: ${m.role === "toolResult" ? body.slice(0, 1500) : body}`);
+	}
+	return out.join("\n\n");
+}
+
+/**
+ * Stops runaway tool loops within one prompt:
+ *  - the same call (tool + identical arguments) more than maxRepeats times: blocked,
+ *    the model is told to change approach (default: the second identical call); twice
+ *    that: the run stops;
+ *  - more than maxCalls calls in total: the run stops (the model gets one notice).
+ *  - maxStale bash outputs in a row that add nothing new: a note to stop; 2 more: the run stops.
+ * Defaults: 200 calls, 4 identical repeats, 6 stale outputs. 0 turns a limit off.
+ */
+export class LoopGuard {
+	readonly maxCalls: number;
+	readonly maxRepeats: number;
+	private calls = 0;
+	private seen = new Map<string, number>();
+	private ignored = false;
+	private lastBlockedKey = "";
+	hardStop = false;
+
+	constructor(env: NodeJS.ProcessEnv = process.env) {
+		const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+		this.maxCalls = num(env.TIM_AGENT_MAX_TOOL_CALLS, 200);
+		// A strictly repeated call (same tool, same arguments) fails or changes nothing the first
+		// time it repeats: block from the second identical call on (0 turns the guard off).
+		this.maxRepeats = num(env.TIM_AGENT_MAX_REPEATS, 1);
+		this.maxStale = num(env.TIM_AGENT_MAX_STALE, 6);
+	}
+
+	reset(): void {
+		this.calls = 0;
+		this.seen.clear();
+		this.ignored = false;
+		this.lastBlockedKey = "";
+		this.outputs.clear();
+		this.stale = 0;
+		this.warned = false;
+		this.hardStop = false;
+	}
+
+	/**
+	 * Near-repeats: the model keeps running commands that differ a little (a timeout,
+	 * a keyword) but keep returning what it has already seen (qwen-auto searched a
+	 * phone 25 times this way). Counts bash outputs in a row that add nothing new
+	 * (numbers and UUIDs ignored; short outputs like "ok" don't count). After
+	 * maxStale such outputs the model is told once to stop and answer; after twice
+	 * that the run stops. Returns text to append to the tool result, if any.
+	 */
+	private outputs = new Set<string>();
+	private stale = 0;
+	private warned = false;
+	readonly maxStale: number = 6;
+	noteResult(tool: string, text: string): string | undefined {
+		this.hardStop = false;
+		if (this.maxStale <= 0 || tool !== "bash") return undefined;
+		// Only outputs of the same command are compared: a different command is progress.
+		const shape = text.replace(/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+/g, "N").replace(/\s+/g, " ").trim().slice(0, 300);
+		void shape;
+		const norm = text.replace(/[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|\d+/g, "N").replace(/\s+/g, " ").trim().slice(0, 2000);
+		// Short outputs ("ok", "done") repeat naturally and don't count, but a failure does at any
+		// length: a timeout or an empty error result says the approach isn't working (a frozen
+		// browser tab made every script end "(no output) [killed (timeout 90s)]").
+		const failed = /\[killed \(|\[exit [1-9]|Command exited with code [1-9]|timed out/i.test(text);
+		if (norm.length < 20 && !failed) return undefined;
+		if (!this.outputs.has(norm)) {
+			this.outputs.add(norm);
+			this.stale = 0;
+			return undefined;
+		}
+		this.stale++;
+		// After the note, two more seen-before outputs mean the model ignored it (qwen-auto did): stop.
+		if (this.stale >= this.maxStale + 2) {
+			this.hardStop = true;
+			return `Stopped: ${this.stale} commands in a row returned output you had already seen.`;
+		}
+		if (this.stale >= this.maxStale && !this.warned) {
+			this.warned = true;
+			return `Note: the last ${this.stale} commands returned output you had already seen. Variations of the same command are not working. Stop and answer the user now with what you found, what you could not find, and what you need from them.`;
+		}
+		return undefined;
+	}
+
+	/**
+	 * A different successful tool call means the model moved on: forget the repeat counts, so a
+	 * command it ran on purpose earlier (a status check it wants again after doing work) is not
+	 * blocked by the count from before (27 Dec: "what is 82767 node?" blocked 90 s
+	 * after it legitimately ran, and "final state" blocked while re-checking).
+	 */
+	movedOn(): void {
+		// Forget only the calls that repeated: the first call of a command stays counted, so
+		// running it once more later (the first repeat) is allowed, and the second repeat after
+		// that is when it shows the model is stuck.
+		for (const [k, n] of [...this.seen]) {
+			if (n <= 1) this.seen.delete(k);
+			else this.seen.set(k, n - 1);
+		}
+		this.lastBlockedKey = "";
+		this.ignored = false;
+	}
+
+	/** undefined = allow; otherwise the reason the call is blocked. */
+	check(tool: string, args: unknown): string | undefined {
+		// Per check: a stop left over from an earlier call must not end this one unasked.
+		this.hardStop = false;
+		this.calls++;
+		if (this.maxCalls > 0 && this.calls > this.maxCalls) {
+			this.hardStop = true;
+			return `Stopped: ${this.maxCalls} tool calls in one request (TIM_AGENT_MAX_TOOL_CALLS). Summarize what is done and what is left.`;
+		}
+		if (this.maxRepeats <= 0) return undefined;
+		// The same call: same tool and arguments. The loop guard is per request, so an id call id
+		// means the model truly re-issued it (from the same prompt) and the call failed or changed
+		// nothing: identical args are identical args, even with a new call id.
+		const key = `${tool}\u0000${stable(args)}`;
+		const n = (this.seen.get(key) ?? 0) + 1;
+		this.seen.set(key, n);
+
+		if (n > this.maxRepeats) {
+			// The same call straight after being blocked means the advice was not followed: that
+			// time the run stops. Otherwise the block's own result changes (a rising count), so a
+			// model that keeps re-issuing it is never told twice that nothing changed.
+			this.ignored = this.lastBlockedKey === key;
+			this.lastBlockedKey = key;
+			if (this.ignored) {
+				this.hardStop = true;
+				return `Stopped: the same ${tool} call was repeated ${n} times (the advice after the first block was ignored).`;
+			}
+			return `Blocked: this exact ${tool} call already ran ${n - 1} times with the same arguments and result. Do something different (other arguments, another tool, or answer with what you have).`;
+		}
+		return undefined;
+	}
+}
+
+/** JSON with sorted keys, so argument order does not hide a repeat. */
+function stable(v: unknown): string {
+	if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "";
+	if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+	return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
+}
+
+/** --append-system-prompt: each value is a file's contents when it names a file, else the text itself. */
+/** pi.registerProvider argument -> a models.json provider (only the shapes tim-agent can talk). */
+function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
+	const id = String(p.id ?? p.name ?? "");
+	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: tim-agent supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");
+	if (id === HOME_PROVIDER) throw new Error(`pi.registerProvider: ${HOME_PROVIDER} comes from models.json`);
+	const api = String(p.api ?? "openai-completions");
+	if (!(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} is not supported by tim-agent`);
+	const models = ((p.models as Array<Record<string, unknown>>) ?? []).map((m) => ({ ...m, id: String(m.id) })) as ProviderSpec["models"];
+	return { id, spec: { baseUrl: String(p.baseUrl), api, apiKey: p.apiKey as string | undefined, name: p.name as string | undefined, headers: p.headers as Record<string, string> | undefined, compat: p.compat as Record<string, unknown> | undefined, models } };
+}
+
+/** pi's BashExecutionMessage (a `!command` the user ran). */
+export interface BashExecution {
+	role: "bashExecution";
+	command: string;
+	output: string;
+	exitCode: number | undefined;
+	cancelled: boolean;
+	truncated: boolean;
+	fullOutputPath?: string;
+	excludeFromContext?: boolean;
+	timestamp: number;
+}
+
+/** pi's bashExecutionToText: what the model sees for a `!command`. */
+export function bashExecutionToText(b: BashExecution): string {
+	let text = `Ran \`${b.command}\`\n`;
+	text += b.output ? `\`\`\`\n${b.output}\n\`\`\`` : "(no output)";
+	if (b.cancelled) text += "\n\n(command cancelled)";
+	else if (b.exitCode !== null && b.exitCode !== undefined && b.exitCode !== 0) text += `\n\nCommand exited with code ${b.exitCode}`;
+	if (b.truncated) text += `\n\n[${b.fullOutputPath ? `Output truncated. Full output: ${b.fullOutputPath}` : "Output truncated"}]`;
+	return text;
+}
+
+/** A flag value that is either text or a file path (pi: --system-prompt, --append-system-prompt). */
+function readMaybeFile(v: string, cwd: string): string {
+	const p = resolvePath(cwd, v.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
+	try {
+		return fileExists(p) ? readText(p, "utf8").trim() : v;
+	} catch {
+		return v;
+	}
+}
+
+function withAppended(prompt: string, extra: string[] | undefined, cwd: string): string {
+	if (!extra?.length) return prompt;
+	const parts = extra.map((v) => {
+		const p = resolvePath(cwd, v);
+		try {
+			return fileExists(p) ? readText(p, "utf8").trim() : v;
+		} catch {
+			return v;
+		}
+	});
+	return [prompt, ...parts].join("\n\n");
+}
+
+/** pi settings.json modelThinkingLevels["litellm/<id>"] (or bare id). */
+function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): string | undefined {
+	try {
+		const d = JSON.parse(readText(join(agentDir(env), "settings.json"), "utf8")) as { modelThinkingLevels?: Record<string, string> };
+		return d.modelThinkingLevels?.[`${provider}/${id}`] ?? (provider === HOME_PROVIDER ? d.modelThinkingLevels?.[id] : undefined);
+	} catch {
+		return undefined;
+	}
+}
+
+/** pi-ai providers that auth.json has a credential for (pi's /login): their models join the catalog. */
+export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string) => void): Promise<NonNullable<RunOptions["builtinProviders"]>> {
+	const ids = Object.keys(readAuth(env));
+	if (!ids.length || env.TIM_AGENT_BUILTIN_PROVIDERS === "0") return [];
+	try {
+		const all = await builtinProviderList();
+		return all
+			.filter((p) => ids.includes(p.id))
+			.map((p) => ({
+				id: p.id,
+				name: p.name ?? p.id,
+				provider: p,
+				models: p.getModels().map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, maxTokens: m.maxTokens, reasoning: m.reasoning, input: m.input as Array<"text" | "image"> })),
+			}));
+	} catch (e) {
+		log?.(`built-in providers: ${(e as Error).message}`);
+		return [];
+	}
+}
+
+/**
+ * loadCatalog, but a missing models.json (first run on a clean machine) gives an empty catalog
+ * instead of a raw ENOENT: signed-in pi-ai providers still work, and one log line says how to
+ * add LiteLLM. Any other problem (bad JSON, no litellm provider) still throws as before.
+ */
+function safeCatalog(path: string, log?: (m: string) => void): Catalog {
+	if (fileExists(path)) return loadCatalog(path);
+	log?.(`no ${path}: running on signed-in providers only (no LiteLLM web/model-list tools). Add a litellm provider to that file to use the router, see README, First run.`);
+	return { providers: {}, skipped: [] };
+}
+
+/** First model of the first non-LiteLLM provider (a signed-in pi-ai provider), as provider/model. */
+function firstBuiltinModel(cat: Catalog): string {
+	const id = Object.keys(cat.providers).sort()[0];
+	const first = id ? cat.providers[id]!.models[0]?.id : undefined;
+	if (!id || !first) throw new Error("no model available: add `litellm` to models.json, or sign in with `tim-agent auth login <provider>` (see README, First run)");
+	return refOf(id, first);
+}
+

@@ -1,0 +1,48 @@
+{
+  "name": "tim-agent",
+  "version": "0.8.73",
+  "description": "Lean coding agent: pi-agent-core + LiteLLM, 4 tools, pi-format sessions, Hindsight, OSC 7501/7577",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "tim-agent": "dist/cli.js",
+    "ta": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "voice",
+    "README.md",
+    "LICENSE",
+    "npm-shrinkwrap.json"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/postbuild.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --experimental-strip-types \"test/*.test.ts\"",
+    "smoke": "node dist/cli.js --version && node dist/cli.js --help",
+    "check": "npm run typecheck && npm run build && npm test && npm run smoke",
+    "pack:release": "node scripts/shrinkwrap.mjs && npm pack --silent; node scripts/shrinkwrap.mjs --remove"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-codemode": "^1.10.0",
+    "@earendil-works/pi-schema": "1.9.1",
+    "@earendil-works/pi-tui": "1.9.1",
+    "@silvia-odwyer/photon-node": "^0.3.4",
+    "jiti": "^2.7.0",
+    "lovely-mermaid": "^0.3.3",
+    "proper-lockfile": "^4.1.2",
+    "typebox": "1.3.27",
+    "undici": "8.12.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "typescript": "^5.9.0"
+  }
+}

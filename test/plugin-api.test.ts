@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { PiExtensionHost } from "../src/pi-ext.ts";
+import { SessionStore } from "../src/session.ts";
+
+const host = () =>
+	new PiExtensionHost({ cwd: "/tmp", mode: "tui", isIdle: () => true, session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] }, ui: { notify: () => {} } });
+
+async function load(h: PiExtensionHost, src: string) {
+	const f = join(mkdtempSync(join(tmpdir(), "ta-plug-")), "p.mjs");
+	writeFileSync(f, src);
+	await h.load([f]);
+	assert.equal(h.loaded.length, 1, "plugin loaded");
+}
+
+test("plugin API: model, thinking, sendUserMessage, editor, input, widget, shortcuts, events bus", async () => {
+	const h = host();
+	const seen: string[] = [];
+	let editor = "hello";
+	let inputL: ((d: string) => unknown) | undefined;
+	Object.assign(h.rt, {
+		model: () => ({ provider: "litellm", id: "main" }),
+		thinkingLevel: () => "high",
+		setModel: async (m: { id: string }) => (seen.push(`model:${m.id}`), true),
+		setThinkingLevel: (l: string) => seen.push(`think:${l}`),
+		sendUserMessage: (t: string, o?: { deliverAs?: string }) => seen.push(`send:${t}:${o?.deliverAs ?? ""}`),
+		getEditorText: () => editor,
+		setEditorText: (t: string) => (editor = t),
+		onTerminalInput: (l: (d: string) => unknown) => ((inputL = l), () => (inputL = undefined)),
+		setWidget: (k: string, lines?: string[]) => seen.push(`widget:${k}:${lines?.length ?? 0}`),
+	});
+	await load(
+		h,
+		`export default function (pi) {
+			pi.registerShortcut("ctrl+q", { handler: async (ctx) => ctx.ui.setEditorText(ctx.ui.getEditorText() + " world") });
+			pi.events.on("ping", (d) => pi.sendUserMessage("pong " + d));
+			pi.on("session_start", async (_e, ctx) => {
+				ctx.ui.onTerminalInput((d) => (d === "x" ? { consume: true } : undefined));
+				ctx.ui.setWidget("w", ["a", "b"]);
+				await pi.setModel({ provider: "litellm", id: "syn" });
+				pi.setThinkingLevel("low");
+				pi.sendUserMessage([{ type: "text", text: "hi" }], { deliverAs: "steer" });
+				pi.events.emit("ping", pi.getThinkingLevel() + "/" + ctx.model.id);
+			});
+		}`,
+	);
+	await h.emit("session_start", { reason: "startup" });
+	assert.deepEqual(seen, ["widget:w:2", "model:syn", "think:low", "send:hi:steer", "send:pong high/main:"]);
+	assert.deepEqual(inputL?.("x"), { consume: true });
+	assert.equal(inputL?.("y"), undefined);
+	await h.shortcuts.get("ctrl+q")!.handler(h.context);
+	assert.equal(editor, "hello world");
+	await h.reload(); // listeners and shortcuts from the old load are dropped, new ones registered
+	assert.equal(h.shortcuts.size, 1);
+});
+
+test("plugin API: boundary events collect entries and continue; missing pieces fail clearly", async () => {
+	const h = host();
+	await load(
+		h,
+		`export default function (pi) {
+			pi.on("turn_end", (e) => ({ entries: [...e.entries, { type: "context_edit", targetId: e.messageEntryId, replacement: null }], continue: true }));
+			pi.on("turn_end", (e) => ({ entries: [...e.entries, { type: "custom_message", customType: "note", content: "x", display: true }] }));
+			pi.registerCommand("send", { handler: async () => pi.sendUserMessage("x") });
+		}`,
+	);
+	const r = await h.emitBoundary("turn_end", { messageEntryId: "abc", outcome: "completed" });
+	assert.equal(r.continue, true);
+	assert.deepEqual(r.entries.map((e) => e.type), ["context_edit", "custom_message"]);
+	assert.equal(r.entries[0].targetId, "abc");
+	await assert.rejects(h.runCommand("send", ""), /sendUserMessage is not available/);
+});
+
+test("session: context_edit with { content } replacement (pi form) and projection", () => {
+	const s = SessionStore.create(mkdtempSync(join(tmpdir(), "ta-ce-")), "/w");
+	s.appendMessage({ role: "user", content: "q", timestamp: 1 } as never);
+	const a = s.appendMessage({ role: "assistant", content: [{ type: "text", text: "refused" }], timestamp: 1 } as never);
+	const b = s.appendMessage({ role: "assistant", content: [{ type: "text", text: "old" }], timestamp: 1 } as never);
+	s.appendContextEdit(a, null);
+	s.appendContextEdit(b, { content: [{ type: "text", text: "restored" }] });
+	const msgs = s.contextMessages() as Array<{ content: unknown }>;
+	assert.equal(msgs.length, 2);
+	assert.deepEqual(msgs[1].content, [{ type: "text", text: "restored" }]);
+	const p = s.projection();
+	assert.equal(p.entries.find((e) => e.sourceEntry.id === a)!.messages.length, 0, "omitted entry contributes nothing");
+	assert.equal(p.entries.find((e) => e.sourceEntry.id === b)!.messages.length, 1);
+	assert.equal(s.getLeafEntry()!.type, "context_edit");
+	assert.equal((s.getEntry(a) as { id: string }).id, a);
+});

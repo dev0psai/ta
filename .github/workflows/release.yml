@@ -1,0 +1,279 @@
+name: release
+
+# Push a tag vX.Y.Z (matching package.json "version") to publish a GitHub
+# Release with an npm tarball. Hosts install it with:
+#   brew install dev0psai/tim-agent/tim-agent   (public tap, updated by the publish job)
+#   gh release download vX.Y.Z -R bikboy/tim-agent -p 'tim-agent-*.tgz'
+#   npm i -g ./tim-agent-X.Y.Z.tgz
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)release, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","ci"]') || 'ubuntu-latest' }}
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - name: tag matches package.json
+        id: v
+        run: |
+          set -euo pipefail
+          pkg=$(node -p "require('./package.json').version")
+          [ "v$pkg" = "$TAG" ] || { echo "::error::tag $TAG != package.json v$pkg"; exit 1; }
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+      - name: gitleaks (full history)
+        run: |
+          V=8.30.1
+          curl -sL https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git -c .gitleaks.toml --no-banner --redact --exit-code 1 .
+
+  test:
+    needs: verify
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [linux, windows]
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && fromJSON(format('["self-hosted","{0}","ci"]', matrix.os)) || format('{0}-latest', matrix.os == 'linux' && 'ubuntu' || matrix.os) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npm run smoke
+
+  installer:
+    needs: [verify, test]
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && fromJSON('["self-hosted","windows","ci"]') || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      # Windows PowerShell 5 ("powershell"): the Windows runner has no PowerShell 7 (pwsh).
+      # PS 5 does not stop on a failing native command: check $LASTEXITCODE after each.
+      - name: pack the tarball
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+          npm run build; if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          node scripts/shrinkwrap.mjs; if ($LASTEXITCODE -ne 0) { throw "shrinkwrap failed" }
+          npm pack --silent; if ($LASTEXITCODE -ne 0) { throw "npm pack failed" }
+          node scripts/shrinkwrap.mjs --remove
+          if (-not (Test-Path "tim-agent-${{ needs.verify.outputs.version }}.tgz")) { throw "tarball missing" }
+      - name: NSIS
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $mk = "C:\Program Files (x86)\NSIS\makensis.exe"
+          # GitHub's windows-latest has Chocolatey (winget is not set up there); the self-hosted runner has winget.
+          if (-not (Test-Path $mk) -and (Get-Command choco -ErrorAction SilentlyContinue)) { choco install nsis -y --no-progress | Out-Null }
+          if (-not (Test-Path $mk)) { winget install --id NSIS.NSIS --silent --accept-package-agreements --accept-source-agreements --disable-interactivity }
+          if (-not (Test-Path $mk)) { throw "NSIS not installed: $mk missing" }
+          # /NOCD: File and OutFile resolve from the repo root (the tgz is there, the next steps
+          # want the .exe there), not from packaging\ where the script is.
+          & $mk /NOCD /DVERSION=${{ needs.verify.outputs.version }} /DTGZ=tim-agent-${{ needs.verify.outputs.version }}.tgz packaging\tim-agent.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+          if (-not (Test-Path "tim-agent-${{ needs.verify.outputs.version }}-setup.exe")) { throw "setup.exe missing" }
+      # Installs and uninstalls for real, but on a scratch PATH variable (TaTestPath), so the
+      # check covers the PATH code without touching the runner's PATH. The variable starts
+      # longer than NSIS's 1024-char strings (a test machine lost its PATH to that in the first build).
+      - name: install the installer silently and run it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:TEMP "ta-inst-check-$env:GITHUB_RUN_ID"
+          $long = ((1..60) | ForEach-Object { "C:\scratch\entry$_" }) -join ";"
+          [Environment]::SetEnvironmentVariable("TaTestPath", $long, "User")
+          try {
+            $p = Start-Process -FilePath ".\tim-agent-${{ needs.verify.outputs.version }}-setup.exe" -ArgumentList "/S", "/PATHVAR=TaTestPath", "/D=$dir" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "installer exit $($p.ExitCode)" }
+            $after = [Environment]::GetEnvironmentVariable("TaTestPath", "User")
+            if ($after -ne "$long;$dir") { throw "PATH after install is wrong: $($after.Length) chars, ends with: $($after.Substring([Math]::Max(0, $after.Length - 120)))" }
+            $v = & "$dir\ta.cmd" --version
+            if ("$v" -notmatch [regex]::Escape("tim-agent ${{ needs.verify.outputs.version }}")) { throw "installed ta says: $v" }
+            Write-Host "installed: $v"
+            # Dependencies are the shrinkwrap's (npm ci), not a fresh resolution of ^ ranges.
+            $pkgDir = "$dir\node_modules\tim-agent"
+            if (-not (Test-Path "$pkgDir\npm-shrinkwrap.json")) { throw "installed package has no npm-shrinkwrap.json" }
+            # node, not ConvertFrom-Json: PowerShell 5 rejects the lockfile's "" key (the root package).
+            $want = & node -p "require(process.argv[1]).packages['node_modules/@earendil-works/pi-codemode'].version" "$pkgDir\npm-shrinkwrap.json"
+            $got = & node -p "require(process.argv[1]).version" "$pkgDir\node_modules\@earendil-works\pi-codemode\package.json"
+            if (-not $want) { throw "shrinkwrap has no pi-codemode entry" }
+            if ($got -ne $want) { throw "pi-codemode is $got, shrinkwrap pins $want" }
+            Write-Host "dependencies pinned (pi-codemode $got)"
+            $u = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList "/S", "/PATHVAR=TaTestPath" -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "uninstaller exit $($u.ExitCode)" }
+            Start-Sleep -Seconds 2 # the uninstaller copies itself to %TEMP% and runs from there
+            $after = [Environment]::GetEnvironmentVariable("TaTestPath", "User")
+            if ($after -ne $long) { throw "PATH after uninstall is wrong: $($after.Length) chars (want $($long.Length))" }
+            Write-Host "PATH kept whole through install and uninstall ($($long.Length) chars)"
+          } finally { [Environment]::SetEnvironmentVariable("TaTestPath", $null, "User") }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: tim-agent-${{ needs.verify.outputs.version }}-setup.exe
+
+  publish:
+    needs: [verify, test, installer]
+    runs-on: ${{ vars.SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","ci"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+      actions: read # gh run download: the Windows installer artifact of this run
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: pack
+        run: |
+          set -euo pipefail
+          npm run --silent pack:release
+          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          test -f "$f"
+          # The tarball must install and run on its own, the way tim-agent update installs it:
+          # no install scripts, then npm ci inside the package (pinned to its shrinkwrap).
+          npm i -g "./$f" --no-audit --no-fund --ignore-scripts
+          g="$(npm root -g)/tim-agent"
+          (cd "$g" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          want=$(node -p "require('$g/npm-shrinkwrap.json').packages['node_modules/@earendil-works/pi-codemode'].version")
+          got=$(node -p "require('$g/node_modules/@earendil-works/pi-codemode/package.json').version")
+          [ "$want" = "$got" ] || { echo "::error::pi-codemode $got, shrinkwrap pins $want"; exit 1; }
+          tim-agent --version | grep -qx "tim-agent ${{ needs.verify.outputs.version }}"
+          sha256sum "$f" > "$f.sha256"
+      - name: security check of the tarball (it is public through the brew tap)
+        env:
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+        run: |
+          set -euo pipefail
+          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          d="$RUNNER_TEMP/pkgcheck"
+          rm -rf "$d" && mkdir -p "$d" && tar -xzf "$f" -C "$d"
+          # 1. what ships: expected files only, no install scripts, no private strings, no comments
+          node scripts/check-package.mjs "$d"
+          # 2. secret patterns (gitleaks defaults + .gitleaks.toml) in the unpacked package
+          V=8.30.1
+          curl -sSfL -o "$RUNNER_TEMP/gl.tgz" https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/gl.sums" https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_checksums.txt
+          (cd "$RUNNER_TEMP" && grep " gitleaks_${V}_linux_x64.tar.gz\$" gl.sums | sed "s# gitleaks_${V}_linux_x64.tar.gz\$# gl.tgz#" | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir -c .gitleaks.toml --no-banner --redact --exit-code 1 "$d/package"
+          # 3. the dependency tree users get is pinned: the tarball must carry npm-shrinkwrap.json
+          test -f "$d/package/npm-shrinkwrap.json" || { echo "::error::tarball has no npm-shrinkwrap.json"; exit 1; }
+          # 4. known vulnerabilities in what users install (runtime dependencies)
+          npm audit --omit=dev --audit-level=high
+          # 5. every dependency came from the registry with a valid signature (and attestation where published)
+          npm audit signatures
+          # 6. OSV database (wider than npm's: also malicious-package reports) on the shipped shrinkwrap
+          OV=2.8.1
+          curl -sSfL -o "$RUNNER_TEMP/osv-scanner" https://github.com/google/osv-scanner/releases/download/v$OV/osv-scanner_linux_amd64
+          curl -sSfL -o "$RUNNER_TEMP/osv.sums" https://github.com/google/osv-scanner/releases/download/v$OV/osv-scanner_SHA256SUMS
+          (cd "$RUNNER_TEMP" && grep " osv-scanner_linux_amd64\$" osv.sums | sed "s# osv-scanner_linux_amd64\$# osv-scanner#" | sha256sum -c -)
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" scan source --lockfile "$d/package/npm-shrinkwrap.json"
+      - name: release notes
+        run: |
+          set -euo pipefail
+          prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          {
+            echo "## tim-agent $TAG"
+            echo
+            if [ -n "$prev" ]; then echo "Changes since $prev:"; git log --no-merges --format='- %s' "$prev..$TAG"; else echo "First release."; git log --no-merges --format='- %s' "$TAG"; fi
+            echo
+            echo "Install / update:"
+            echo '```'
+            echo "brew install dev0psai/tim-agent/tim-agent   # macOS / Linux"
+            echo "tim-agent update                            # a host that has ta (or /update in a session)"
+            echo '```'
+            echo
+            echo "Windows: tim-agent-${{ needs.verify.outputs.version }}-setup.exe (needs Node.js 22+), also in"
+            echo "https://github.com/dev0psai/homebrew-tim-agent/releases (winget points there)."
+          } > notes.md
+      - name: create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          setup=tim-agent-${{ needs.verify.outputs.version }}-setup.exe
+          gh run download "$GITHUB_RUN_ID" -n windows-installer -D "$RUNNER_TEMP/artifacts" -R "${{ github.repository }}"
+          cp "$RUNNER_TEMP/artifacts/$setup" .
+          navargs="$f $f.sha256 $setup"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $navargs --clobber
+          else
+            pre=""; case "$TAG" in v0.*) pre="--prerelease";; esac
+            gh release create "$TAG" $navargs --title "tim-agent $TAG" --notes-file notes.md $pre
+          fi
+      - name: brew tap + Windows installer -> dev0psai/homebrew-tim-agent
+        # The source repo is private, so brew and winget cannot fetch its release assets. The public
+        # tap holds the tarball (the formula points at its raw URL) and the Windows installer; a tag
+        # pushed there becomes a GitHub Release (the tap's own workflow), a permanent URL for winget.
+        # Deploy key: write access to the tap repo only.
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAP_DEPLOY_KEY:-}" ]; then echo "TAP_DEPLOY_KEY not set; skipping the brew tap"; exit 0; fi
+          v=${{ needs.verify.outputs.version }}
+          f=tim-agent-$v.tgz
+          setup=tim-agent-$v-setup.exe
+          sha=$(cut -d' ' -f1 "$f.sha256")
+          key="$RUNNER_TEMP/tap_key"; printf '%s\n' "$TAP_DEPLOY_KEY" > "$key"; chmod 600 "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          tap="$RUNNER_TEMP/tap"; rm -rf "$tap"
+          git clone -q git@github.com:dev0psai/homebrew-tim-agent.git "$tap"
+          mkdir -p "$tap/windows"
+          # sha256 files name the file alone (brew, Get-FileHash and sha256sum -c all read that).
+          cp "$f" "$tap/"; echo "$sha  $f" > "$tap/$f.sha256"
+          cp "$setup" "$tap/windows/"; (cd "$tap/windows" && sha256sum "$setup" > "$setup.sha256")
+          sed -i -E \
+            -e "s#^  url \".*\"#  url \"https://raw.githubusercontent.com/dev0psai/homebrew-tim-agent/main/$f\"#" \
+            -e "s#^  sha256 \".*\"#  sha256 \"$sha\"#" \
+            "$tap/Formula/tim-agent.rb"
+          grep -q "main/$f\"" "$tap/Formula/tim-agent.rb"
+          grep -q "sha256 \"$sha\"" "$tap/Formula/tim-agent.rb"
+          # main keeps the last 3 versions (older ones stay in the tap's GitHub Releases).
+          (cd "$tap" && ls tim-agent-*.tgz | sort -V | head -n -3 | while read -r old; do git rm -q "$old" "$old.sha256" 2>/dev/null || git rm -q "$old"; done)
+          (cd "$tap/windows" && ls tim-agent-*-setup.exe 2>/dev/null | sort -V | head -n -3 | while read -r old; do git rm -q "$old" "$old.sha256" 2>/dev/null || git rm -q "$old"; done)
+          cd "$tap"
+          git add -A
+          if git diff --cached --quiet; then echo "tap already at $v"; else
+            git -c user.name="tim-agent release" -c user.email="actions@github.com" commit -qm "tim-agent $v"
+            git push -q origin HEAD:main
+          fi
+          # The tag makes the tap's workflow publish the release with the installer.
+          git tag -f "v$v" && git push -q -f origin "v$v"
+          echo "tap updated to $v"

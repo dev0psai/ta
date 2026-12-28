@@ -1,0 +1,258 @@
+// Colour themes, rendered with pi-tui's colour functions.
+//
+// Default: tim-agent's own "tim" palette (teal/amber), so it does not look like pi.
+// TIM_AGENT_THEME=pi uses pi's theme instead: the one named in pi settings.json
+// "theme" (e.g. "dark", "light", "dark/light" = auto by terminal background).
+// TIM_AGENT_THEME=<name> loads a named theme file directly.
+// Theme JSON: ~/.pi/agent/themes/<name>.json (custom) or pi's built-in
+// dark.json / light.json from the installed pi release. If pi is not
+// installed, the bundled copy of pi 1.9.1's dark theme is used.
+// Colour mode (truecolor / 256) follows pi-tui's getTerminalColorMode().
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, join } from "node:path";
+import { loadUserSettings } from "./user-settings.ts";
+import { backgroundAnsi, foregroundAnsi, getTerminalColorMode, parseColor } from "@earendil-works/pi-tui";
+
+/** pi 1.9.1 dark theme (fallback when pi is not installed on the host). */
+const BUILTIN_DARK = {
+	vars: {
+		text: "okhsl(234 3% 89%)",
+		muted: "okhsl(229 6% 67%)",
+		violet: "okhsl(295 50% 67%)",
+		blue: "okhsl(232 54% 67%)",
+		green: "okhsl(159 59% 67%)",
+		red: "okhsl(20 72% 67%)",
+		yellow: "okhsl(83 88% 67%)",
+		blueBg: "okhsl(233 41% 24%)",
+	},
+	colors: {
+		accent: "violet",
+		border: "okhsl(231 57% 65%)",
+		borderAccent: "okhsl(295 53% 64%)",
+		borderMuted: "okhsl(229 8% 53%)",
+		success: "green",
+		error: "red",
+		warning: "yellow",
+		muted: "muted",
+		dim: "okhsl(229 8% 56%)",
+		text: "text",
+		thinkingText: "okhsl(226 7% 65%)",
+		selectedBg: "blueBg",
+		userMessageBg: "blueBg",
+		userMessageText: "text",
+		customMessageBg: "okhsl(295 42% 24%)",
+		customMessageText: "muted",
+		customMessageLabel: "violet",
+		toolPendingBg: "okhsl(229 5% 24%)",
+		toolSuccessBg: "okhsl(158 46% 25%)",
+		toolErrorBg: "okhsl(19 54% 25%)",
+		toolTitle: "text",
+		toolOutput: "muted",
+		toolDiffAdded: "green",
+		toolDiffRemoved: "red",
+		toolDiffContext: "muted",
+		mdHeading: "yellow",
+		mdLink: "blue",
+		mdLinkUrl: "muted",
+		mdCode: "violet",
+		mdCodeBlock: "green",
+		mdCodeBlockBorder: "muted",
+		mdQuote: "muted",
+		mdQuoteBorder: "muted",
+		mdHr: "muted",
+		mdListBullet: "violet",
+		thinkingOff: "okhsl(229 8% 49%)",
+		thinkingMinimal: "okhsl(232 20% 52%)",
+		thinkingLow: "okhsl(232 45% 54%)",
+		thinkingMedium: "okhsl(263 59% 56%)",
+		thinkingHigh: "okhsl(295 73% 59%)",
+		thinkingXhigh: "okhsl(337 81% 61%)",
+		thinkingMax: "okhsl(20 99% 63%)",
+	} as Record<string, string>,
+};
+
+/** tim-agent's own palette (default). Same token names as pi's themes. */
+export const BUILTIN_TIM = {
+	vars: {
+		text: "#d6dde3",
+		muted: "#8d97a1",
+		dim: "#66707a",
+		teal: "#2fc8b4",
+		amber: "#e8a33d",
+		green: "#5fcf80",
+		red: "#ef6f6c",
+		blue: "#6aa8f0",
+		line: "#3d4650",
+	},
+	colors: {
+		accent: "teal",
+		border: "teal",
+		borderAccent: "amber",
+		borderMuted: "line",
+		success: "green",
+		error: "red",
+		warning: "amber",
+		muted: "muted",
+		dim: "dim",
+		text: "text",
+		thinkingText: "dim",
+		selectedBg: "#163a36",
+		userMessageBg: "",
+		userMessageText: "text",
+		customMessageBg: "",
+		customMessageText: "muted",
+		customMessageLabel: "amber",
+		toolPendingBg: "",
+		toolSuccessBg: "",
+		toolErrorBg: "",
+		toolTitle: "text",
+		toolOutput: "muted",
+		toolDiffAdded: "green",
+		toolDiffRemoved: "red",
+		toolDiffContext: "muted",
+		mdHeading: "teal",
+		mdLink: "blue",
+		mdLinkUrl: "dim",
+		mdCode: "amber",
+		mdCodeBlock: "green",
+		mdCodeBlockBorder: "dim",
+		mdQuote: "muted",
+		mdQuoteBorder: "dim",
+		mdHr: "dim",
+		mdListBullet: "teal",
+		thinkingOff: "line",
+		thinkingMinimal: "#35605b",
+		thinkingLow: "#2a8f84",
+		thinkingMedium: "teal",
+		thinkingHigh: "amber",
+		thinkingXhigh: "#f08a4b",
+		thinkingMax: "red",
+	} as Record<string, string>,
+};
+
+type ThemeJson = { name?: string; vars?: Record<string, string>; colors: Record<string, string> };
+
+/** Background tokens (pi: slot "background"). */
+const BG_TOKENS = new Set(["selectedBg", "userMessageBg", "customMessageBg", "toolPendingBg", "toolSuccessBg", "toolErrorBg", "searchMatchBg", "scrollbarTrack", "scrollbarThumb"]);
+
+function resolve(value: string, vars: Record<string, string>, seen = new Set<string>()): string {
+	if (value === "" || value.startsWith("#") || /^ok(lch|hsl)\(/i.test(value) || /^\d+$/.test(value)) return value;
+	if (seen.has(value) || !(value in vars)) return value;
+	seen.add(value);
+	return resolve(vars[value], vars, seen);
+}
+
+/** pi's install dir with built-in themes, newest release first. */
+function piThemeDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): string[] {
+	// --theme paths first; --no-themes skips the user's themes folder (built-ins stay).
+	const out = [...(env.TIM_AGENT_THEME_PATHS ?? "").split(delimiter).filter(Boolean)];
+	if (env.TIM_AGENT_NO_THEMES !== "1") out.push(join(agentDir, "themes"));
+	const rel = join(agentDir, "install", "releases");
+	if (existsSync(rel)) {
+		for (const v of readdirSync(rel).sort().reverse()) out.push(join(rel, v, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "modes", "interactive", "theme"));
+	}
+	return out;
+}
+
+/** Pick "dark"/"light" for pi's auto setting ("dark/light"): COLORFGBG, else dark. */
+function autoName(setting: string, env: NodeJS.ProcessEnv): string {
+	const [dark, light] = setting.split("/");
+	const bg = Number((env.COLORFGBG ?? "").split(";").pop());
+	const isLight = Number.isFinite(bg) && (bg === 7 || bg === 15);
+	return (isLight ? light : dark) || "dark";
+}
+
+export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process.env): { name: string; json: ThemeJson; source: string } {
+	let name = env.TIM_AGENT_THEME || loadUserSettings(env).theme || "tim";
+	if (name === "tim") return { name, json: BUILTIN_TIM, source: "builtin" };
+	if (name === "pi") {
+		name = "";
+		try {
+			name = (JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as { theme?: string }).theme ?? "";
+		} catch {}
+	}
+	name = name || "dark";
+	if (name.includes("/")) name = autoName(name, env);
+	for (const dir of piThemeDirs(agentDir, env)) {
+		// A --theme path may be the .json file itself.
+		if (dir.endsWith(".json")) {
+			if (basename(dir, ".json") !== name) continue;
+			try {
+				return { name, json: JSON.parse(readFileSync(dir, "utf8")) as ThemeJson, source: dir };
+			} catch {
+				continue;
+			}
+		}
+		const f = join(dir, `${name}.json`);
+		if (existsSync(f)) {
+			try {
+				return { name, json: JSON.parse(readFileSync(f, "utf8")) as ThemeJson, source: f };
+			} catch {}
+		}
+	}
+	return { name: "dark", json: BUILTIN_DARK, source: "builtin" };
+}
+
+export class Theme {
+	readonly name: string;
+	readonly source: string;
+	private fgs = new Map<string, string>();
+	private bgs = new Map<string, string>();
+
+	constructor(json: ThemeJson, name = "dark", source = "builtin", mode = getTerminalColorMode()) {
+		this.name = name;
+		this.source = source;
+		const vars = json.vars ?? {};
+		// Fill tokens missing from older/custom themes with pi 1.9.1 dark values.
+		const colors = { ...BUILTIN_DARK.colors, ...json.colors };
+		const allVars = { ...BUILTIN_DARK.vars, ...vars };
+		for (const [token, raw] of Object.entries(colors)) {
+			const v = resolve(raw, allVars);
+			const bg = BG_TOKENS.has(token);
+			if (v === "") {
+				(bg ? this.bgs : this.fgs).set(token, bg ? "\x1b[49m" : "\x1b[39m");
+				continue;
+			}
+			try {
+				const c = parseColor(v);
+				(bg ? this.bgs : this.fgs).set(token, bg ? backgroundAnsi(c, mode) : foregroundAnsi(c, mode));
+			} catch {
+				/* unparseable value: token falls back to plain text */
+			}
+		}
+	}
+
+	fg(token: string, s: string): string {
+		const a = this.fgs.get(token);
+		return a ? `${a}${s}\x1b[39m` : s;
+	}
+
+	bg(token: string, s: string): string {
+		const a = this.bgs.get(token);
+		return a ? `${a}${s}\x1b[49m` : s;
+	}
+
+	bold = (s: string) => `\x1b[1m${s}\x1b[22m`;
+	italic = (s: string) => `\x1b[3m${s}\x1b[23m`;
+	underline = (s: string) => `\x1b[4m${s}\x1b[24m`;
+	strikethrough = (s: string) => `\x1b[9m${s}\x1b[29m`;
+	dim = (s: string) => `\x1b[2m${s}\x1b[22m`;
+}
+
+let current: Theme | undefined;
+
+/** The theme for this process (loaded once). */
+export function getTheme(agentDir = join(homedir(), ".pi", "agent"), env: NodeJS.ProcessEnv = process.env): Theme {
+	if (!current) {
+		const t = loadThemeJson(agentDir, env);
+		current = new Theme(t.json, t.name, t.source);
+	}
+	return current;
+}
+
+/** For tests. */
+export function setTheme(t: Theme | undefined): void {
+	current = t;
+}

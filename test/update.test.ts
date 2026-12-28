@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { checkUpdate, compareVersions, TTL_MS, watchUpdates } from "../src/update.ts";
+
+const env = () => ({ XDG_CACHE_HOME: mkdtempSync(join(tmpdir(), "ta-upd-")) }) as NodeJS.ProcessEnv;
+
+test("compareVersions: numeric, v prefix, pre-release ignored", () => {
+	assert.equal(compareVersions("v0.7.10", "0.7.9"), 1);
+	assert.equal(compareVersions("0.7.8", "v0.7.8"), 0);
+	assert.equal(compareVersions("0.7.8", "0.8.0"), -1);
+	assert.equal(compareVersions("1.0.0-rc1", "1.0.0"), 0);
+});
+
+test("notice only when newer; off with TIM_AGENT_UPDATE_CHECK=0", async () => {
+	const f = async () => "v0.7.9";
+	const u = await checkUpdate("0.7.8", env(), [f]);
+	assert.equal(u?.version, "0.7.9");
+	assert.match(u!.notice, /0\.7\.9 is available \(running 0\.7\.8\).*\/update/);
+	assert.equal(await checkUpdate("0.7.9", env(), [f]), undefined);
+	assert.equal(await checkUpdate("0.8.0", env(), [f]), undefined);
+	assert.equal(await checkUpdate("0.7.8", { ...env(), TIM_AGENT_UPDATE_CHECK: "0" }, [f]), undefined);
+});
+
+test("falls through fetchers; caches results and failures for an hour", async () => {
+	const e = env();
+	let calls = 0;
+	const fail = async () => (calls++, undefined);
+	const ok = async () => (calls++, "v0.9.0");
+	const t0 = 1_000_000;
+	assert.equal((await checkUpdate("0.7.8", e, [fail, ok], t0))?.version, "0.9.0");
+	assert.equal(calls, 2);
+	assert.equal((await checkUpdate("0.7.8", e, [fail, ok], t0 + 60_000))?.version, "0.9.0");
+	assert.equal(calls, 2, "cached: no new lookup");
+	const e2 = env();
+	assert.equal(await checkUpdate("0.7.8", e2, [fail], t0), undefined);
+	assert.equal(await checkUpdate("0.7.8", e2, [ok], t0 + 1000), undefined, "failure cached too");
+	assert.equal((await checkUpdate("0.7.8", e2, [ok], t0 + TTL_MS + 1))?.version, "0.9.0", "rechecks after an hour");
+	assert.deepEqual(JSON.parse(readFileSync(join(e2.XDG_CACHE_HOME!, "tim-agent", "update.json"), "utf8")).latest, "v0.9.0");
+});
+
+test("watchUpdates announces each new version once, not every tick", async () => {
+	let latest = "v0.7.9";
+	const seen: string[] = [];
+	const e = env();
+	// A new cache dir per lookup, so every tick really fetches.
+	let n = 0;
+	const dyn = new Proxy(e, { get: (t, k) => (k === "XDG_CACHE_HOME" ? `${t.XDG_CACHE_HOME}/${n++}` : (t as Record<string | symbol, unknown>)[k]) }) as NodeJS.ProcessEnv;
+	const stop = watchUpdates("0.7.8", (u) => seen.push(u.version), { env: dyn, intervalMs: 20, fetchers: [async () => latest] });
+	await new Promise((r) => setTimeout(r, 90));
+	latest = "v0.8.0";
+	await new Promise((r) => setTimeout(r, 90));
+	stop();
+	assert.deepEqual(seen, ["0.7.9", "0.8.0"]);
+});
+
+test("force (/version) skips the cache and ignores TIM_AGENT_UPDATE_CHECK=0", async () => {
+	const e = { ...env(), TIM_AGENT_UPDATE_CHECK: "0" };
+	assert.equal(await checkUpdate("0.7.8", e, [async () => "v0.7.9"]), undefined);
+	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.7.9"], undefined, true))?.version, "0.7.9");
+	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.8.0"], undefined, true))?.version, "0.8.0", "not served from cache");
+});
