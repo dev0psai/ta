@@ -96,9 +96,13 @@ Already done (both repos):
 
 Before making it public:
 1. Read the tree once more as a stranger (`git grep` for anything personal; README; packaging).
-2. Settings: Actions -> "Require approval for all outside collaborators" for fork PRs; branch
-   protection on main (PR + CI required); secret scanning + push protection on (free when public).
+2. Settings that work while private are set: workflow token read-only by default and unable to
+   approve PRs; squash merges only; branches deleted after merge.
 3. Make it public: `gh repo edit dev0psai/tim-agent --visibility public --accept-visibility-change-consequences`.
+4. Right after, `scripts/public-repo-settings.sh` (free plan: only for public repos): CI on outside
+   contributors' PRs waits for approval; main only through PRs with green CI, no force push or
+   deletion, linear history; release tags `v*` only by maintainers; secret scanning with push
+   protection; private vulnerability reporting (`SECURITY.md`).
 
 Switching releases over (after it is public):
 1. `TAP_DEPLOY_KEY` secret on dev0psai/tim-agent (the tap's deploy key), `PRIVATE_WORDS` is set.
