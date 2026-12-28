@@ -64,3 +64,19 @@ export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string
 export function buildModels(p: ProviderSpec, apiKey: string, extra: ModelSpec[] = []) {
 	return buildRegistry({ providers: { [PROVIDER_ID]: p }, skipped: [] }, () => apiKey, extra.map((spec) => ({ provider: PROVIDER_ID, spec })));
 }
+
+/**
+ * pi-ai picks how to send the thinking level from the provider's host (deepseek.com, z.ai, …);
+ * any other OpenAI-compatible server gets the "openai" format, which sends only reasoning_effort,
+ * and only when supportsReasoningEffort is true. With supportsReasoningEffort: false and no
+ * thinkingFormat, nothing at all is sent for any level, "off" included: the server's default
+ * decides (often thinking on), and --thinking / /thinking silently do nothing.
+ * Returns why the level cannot be expressed, or undefined when it can.
+ */
+export function thinkingUnexpressed(model: { api?: string; reasoning?: boolean; compat?: Record<string, unknown> }): string | undefined {
+	if (model.api !== "openai-completions" || !model.reasoning) return undefined;
+	const c = model.compat ?? {};
+	if (c.thinkingFormat !== undefined && c.thinkingFormat !== "openai") return undefined;
+	if (c.supportsReasoningEffort !== false) return undefined;
+	return 'supportsReasoningEffort is false and there is no thinkingFormat, so no thinking level is sent (the server decides). Set compat.thinkingFormat in models.json: "qwen" (enable_thinking), "qwen-chat-template" (chat_template_kwargs), or allow reasoning_effort';
+}

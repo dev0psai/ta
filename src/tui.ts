@@ -924,6 +924,8 @@ export async function runTui(
 	// What plugins can do to the UI (pi's ctx.ui editor/input/widget, sendUserMessage, newSession).
 	const pluginInput = new Set<(data: string) => { consume?: boolean } | undefined>();
 	const wirePluginUi = () => {
+		// Before the plugin check: a runtime without plugins still warns in the transcript.
+		rt.thinkingNotice = (msg) => note(yellow(msg));
 		const host = rt.plugins;
 		if (!host) return;
 		Object.assign(host.rt, {

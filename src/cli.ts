@@ -20,6 +20,7 @@ import { watchUpdates } from "./update.ts";
 import { expandAttachments } from "./attach.ts";
 import { listSessions } from "./commands.ts";
 import { agentDir, loadCatalog, modelsPath, piSettings, refOf, sessionsRoot } from "./config.ts";
+import { thinkingUnexpressed, toModel } from "./model.ts";
 import { cwdDirName, findSessionFile, SessionStore } from "./session.ts";
 import { jsonlWriter, machineHooks, rpcCommand } from "./rpc.ts";
 import * as pkgs from "./packages.ts";
@@ -139,7 +140,9 @@ async function listModels(search: string | true): Promise<number> {
 	for (const [id, p] of Object.entries(cat.providers)) {
 		const rows = p.models.filter((m) => match(refOf(id, m.id)));
 		if (!rows.length) continue;
-		process.stdout.write(`${id} (${p.api}, ${p.baseUrl}):\n${rows.map((m) => `  ${refOf(id, m.id)}${m.contextWindow ? `  ${Math.round(m.contextWindow / 1000)}k` : ""}`).join("\n")}\n`);
+		// "thinking not sent": a reasoning model whose level never reaches the server (see thinkingUnexpressed).
+		const noThink = (m: (typeof rows)[number]) => !!thinkingUnexpressed(toModel(p, m, id) as never);
+		process.stdout.write(`${id} (${p.api}, ${p.baseUrl}):\n${rows.map((m) => `  ${refOf(id, m.id)}${m.contextWindow ? `  ${Math.round(m.contextWindow / 1000)}k` : ""}${noThink(m) ? "  (thinking level not sent: set compat.thinkingFormat)" : ""}`).join("\n")}\n`);
 	}
 	for (const s of cat.skipped) process.stdout.write(dim(`(skipped ${s.id}: ${s.reason})\n`));
 	const p = cat.providers.litellm;

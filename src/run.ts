@@ -26,7 +26,7 @@ import {
 import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
 import { assess } from "./guard.ts";
 import { Hindsight, loadHindsight } from "./hindsight.ts";
-import { buildRegistry, PROVIDER_ID } from "./model.ts";
+import { buildRegistry, PROVIDER_ID, thinkingUnexpressed } from "./model.ts";
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
@@ -293,6 +293,7 @@ export class Runtime {
 				}
 				// The agent passes onPayload/onResponse as undefined; extension hooks fill them.
 				for (const [k, v] of Object.entries(this.providerHooks())) if (o2[k] === undefined) o2[k] = v;
+				this.warnThinking(m as never);
 				return this.models.streamSimple(m, c, o2 as never);
 			},
 			sessionId: this.session.id,
@@ -942,6 +943,25 @@ export class Runtime {
 		this.setThinking(next);
 		return next;
 	}
+
+	/** Models already warned about (once per model per process). */
+	private thinkingWarned = new Set<string>();
+	/** Warn once when this model's thinking level cannot reach the server (see thinkingUnexpressed). */
+	private warnThinking(m: { provider?: string; id?: string; api?: string; reasoning?: boolean; compat?: Record<string, unknown> }): void {
+		const key = `${m.provider}/${m.id}`;
+		if (this.thinkingWarned.has(key)) return;
+		const why = thinkingUnexpressed(m);
+		if (!why) return;
+		this.thinkingWarned.add(key);
+		const msg = `thinking level for ${key} is not sent: ${why}`;
+		this.o.log?.(msg);
+		// The UI shows it in the transcript; everything else (headless -p, json, rpc) on stderr,
+		// never stdout (that carries the answer / the protocol).
+		if (this.thinkingNotice) this.thinkingNotice(msg);
+		else process.stderr.write(`ta: ${msg}\n`);
+	}
+	/** Set by the UI to show the warning in the transcript; headless runs print it to stderr. */
+	thinkingNotice?: (msg: string) => void;
 
 	setThinking(level: string): void {
 		if (!LEVELS.includes(level as Level)) throw new Error(`thinking level must be one of ${LEVELS.join(", ")}`);

@@ -113,6 +113,14 @@ name (`-m main`), and its web tools go through that router's search endpoints:
 key (as in pi). Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
 `provider/model`. `TIM_AGENT_MODELS` points ta at a different file.
 
+**Thinking level on self-hosted servers:** pi-ai picks how to send the level from the host name
+(deepseek.com, z.ai, …). Any other OpenAI-compatible server gets `reasoning_effort` only, and
+nothing at all when `compat.supportsReasoningEffort` is `false`, so `--thinking off` and
+`/thinking` would silently do nothing. ta warns once per model when that happens, and
+`--list-models` marks such models. Set `compat.thinkingFormat` for them: `"qwen"`
+(`enable_thinking`, vLLM / llama.cpp / mlx-serve / SGLang), `"qwen-chat-template"`
+(`chat_template_kwargs.enable_thinking`), or allow `reasoning_effort`.
+
 **Platforms:** developed on macOS and Windows; Linux works (install, sign-in, the UI,
 self-update) but gets less day-to-day use.
 
