@@ -18,7 +18,7 @@ export async function configCommand(argv: string[], env: NodeJS.ProcessEnv = pro
 		return 0;
 	}
 	if (verb && verb !== "list") {
-		process.stderr.write("usage: tim-agent config [list] | on|off <extension...>\n");
+		process.stderr.write("usage: ta config [list] | on|off <extension...>\n");
 		return 2;
 	}
 	// Interactive picker on a terminal (pi config), a plain list otherwise.

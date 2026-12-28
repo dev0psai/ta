@@ -84,11 +84,11 @@ test("quit hint: id under the sessions root, path elsewhere, nothing for no-sess
 	const root = tmp();
 	const s = SessionStore.create(root, "/work");
 	s.appendMessage(msg("user", "q"));
-	assert.equal(resumeHint({ session: s } as never, root), `tim-agent --session ${s.id}`);
+	assert.equal(resumeHint({ session: s } as never, root), `ta --session ${s.id}`);
 	const otherRoot = tmp();
 	// Outside the root: the path, shell-quoted when needed (Windows paths have \\), like pi.
 	const q = (v: string) => (/[^a-zA-Z0-9_\-./~:@]/.test(v) ? `'${v}'` : v);
-	assert.equal(resumeHint({ session: s } as never, otherRoot), `tim-agent --session ${q(s.path)}`);
+	assert.equal(resumeHint({ session: s } as never, otherRoot), `ta --session ${q(s.path)}`);
 	const empty = SessionStore.create(root, "/work");
 	empty.appendModelChange("p", "m");
 	assert.equal(resumeHint({ session: empty } as never, root), undefined, "no messages yet: no hint");
@@ -96,5 +96,5 @@ test("quit hint: id under the sessions root, path elsewhere, nothing for no-sess
 	assert.equal(resumeHint({ session: eph } as never, root), undefined);
 	// Outside the root the full path is used, quoted as needed, on every OS.
 	const spaced = { session: { path: s.path, id: s.id } } as never;
-	assert.equal(resumeHint(spaced, join(tmp(), "nowhere with space")), `tim-agent --session ${q(s.path)}`);
+	assert.equal(resumeHint(spaced, join(tmp(), "nowhere with space")), `ta --session ${q(s.path)}`);
 });

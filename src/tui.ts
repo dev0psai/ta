@@ -136,18 +136,18 @@ const COMMANDS = [
 	{ name: "plugins", description: "list, enable or disable pi plugins", argumentHint: "[on|off <name>]" },
 	{ name: "name", description: "set the session name", argumentHint: "<name>" },
 	{ name: "session", description: "show session id and file" },
-	{ name: "update", description: "install the latest tim-agent and reopen this session with it", argumentHint: "[--force]" },
+	{ name: "update", description: "install the latest ta and reopen this session with it", argumentHint: "[--force]" },
 	{ name: "version", description: "show version, install path and whether a newer release exists" },
 	{ name: "new", description: "start a new session" },
 	{ name: "resume", description: "open another session (picker; 'all' = every folder)", argumentHint: "[all|id]" },
 	{ name: "tree", description: "move to another point of this session (branches)" },
 	{ name: "fork", description: "new session from an earlier message of this one" },
 	{ name: "clone", description: "copy this session into a new one, same position" },
-	{ name: "import", description: "open a pi/tim-agent session file (.jsonl)", argumentHint: "<path>" },
+	{ name: "import", description: "open a pi/ta session file (.jsonl)", argumentHint: "<path>" },
 	{ name: "copy", description: "copy the last answer to the clipboard" },
 	{ name: "export", description: "save this session as HTML (default) or .jsonl", argumentHint: "[path]" },
 	{ name: "share", description: "upload this session as a secret GitHub gist (HTML)" },
-	{ name: "bug", description: "open a GitHub issue for tim-agent with version info", argumentHint: "[description]" },
+	{ name: "bug", description: "open a public GitHub issue for ta (shows it and asks first)", argumentHint: "[description]" },
 	{ name: "reload", description: "reload rules files, skills, templates, plugins, MCP servers" },
 	{ name: "hotkeys", description: "show keyboard shortcuts" },
 	{ name: "changelog", description: "show the latest release notes" },
@@ -155,7 +155,7 @@ const COMMANDS = [
 	{ name: "scoped-models", description: "choose the models Ctrl+P cycles through" },
 	{ name: "mcp", description: "MCP servers: status, on/off, reconnect", argumentHint: "[on|off|reconnect <name>]" },
 	{ name: "trust", description: "load this folder's .pi/prompts and .pi/mcp.json", argumentHint: "[off]" },
-	{ name: "login", description: "save a LiteLLM API key for tim-agent" },
+	{ name: "login", description: "sign in to a model provider (or save a LiteLLM key)" },
 	{ name: "logout", description: "remove the key saved by /login" },
 	{ name: "litellm", description: "models the LiteLLM proxy serves (/v1/models)" },
 	{ name: "llama", description: "llama.cpp router: load or unload models (/login llama.cpp first)" },
@@ -342,7 +342,7 @@ export function resumeHint(rt: Pick<Runtime, "session">, root = sessionsRootOf()
 	// Nothing said yet: /resume would not list it either (pi writes no file until then).
 	if (s.getEntryStubs && !s.getEntryStubs().some((e) => e.type === "message")) return undefined;
 	const underRoot = resolve(s.path).startsWith(resolve(root) + sep);
-	const bin = process.env.TIM_AGENT_BIN || "tim-agent";
+	const bin = process.env.TIM_AGENT_BIN || "ta";
 	return [bin, "--session", underRoot ? s.id : s.path].map(shQuote).join(" ");
 }
 
@@ -1109,7 +1109,7 @@ export async function runTui(
 	};
 	// One line: version and key hints. pi's quietStartup hides its resource listing, which
 	// tim-agent never prints, so this line is what pi's quietStartup "header" keeps.
-	const banner = () => ps.quietStartup === true ? undefined : note((TIM ? `${th.fg("accent", "◆")} ` : "") + gray(`tim-agent ${version} · session ${rt.session.id.slice(0, 8)} · / for commands · Esc aborts · Ctrl+C twice quits`));
+	const banner = () => ps.quietStartup === true ? undefined : note((TIM ? `${th.fg("accent", "◆")} ` : "") + gray(`ta ${version} · session ${rt.session.id.slice(0, 8)} · / for commands · Esc aborts · Ctrl+C twice quits`));
 
 	/**
 	 * Switch this process to another session (/new, /resume, /fork, /clone,
@@ -1239,7 +1239,7 @@ export async function runTui(
 		// Check before tearing this session down: a relaunch that cannot start would leave the
 		// pane at a bare shell with nothing said (Windows /update, 2026-12-28).
 		if (!existsSync(cli)) {
-			note(red(`update installed, but the new version was not found at ${cli}: restart tim-agent yourself (tim-agent --session ${rt.session.id.slice(0, 8)})`));
+			note(red(`update installed, but the new version was not found at ${cli}: restart ta yourself (ta --session ${rt.session.id.slice(0, 8)})`));
 			return;
 		}
 		stopUpdates();
@@ -1250,7 +1250,7 @@ export async function runTui(
 		await Promise.race([rt.reporter.herdr.flush(), new Promise((r) => setTimeout(r, 1500))]);
 		tui.stop();
 		leaveTranscript();
-		process.stdout.write(`${gray(`tim-agent ${version} → ${newVersion}: reopening ${saved ? `session ${rt.session.id.slice(0, 8)}` : "a new session"}…`)}\n`);
+		process.stdout.write(`${gray(`ta ${version} → ${newVersion}: reopening ${saved ? `session ${rt.session.id.slice(0, 8)}` : "a new session"}…`)}\n`);
 		const env = { ...process.env, TIM_AGENT_UPDATED_FROM: version };
 		const execve = (process as unknown as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve;
 		if (execve && process.platform !== "win32") {
@@ -1263,7 +1263,7 @@ export async function runTui(
 		const r = spawnSync(process.execPath, [...process.execArgv, cli, ...argv], { stdio: "inherit", env });
 		if (r.error || (r.status && r.status !== 0 && r.status !== 130)) {
 			const how = r.error ? r.error.message : `exit ${r.status}`;
-			process.stdout.write(`${red(`tim-agent ${newVersion} did not start (${how})`)}\n  reopen it with: tim-agent${saved ? ` --session ${rt.session.id}` : ""}\n`);
+			process.stdout.write(`${red(`ta ${newVersion} did not start (${how})`)}\n  reopen it with: ta${saved ? ` --session ${rt.session.id}` : ""}\n`);
 		}
 		exitResolve(r.status ?? 0);
 	};
@@ -1324,7 +1324,7 @@ export async function runTui(
 					const mine = runningPackage(currentPackageDir(installDir()));
 					const latest = await latestRelease(process.env, undefined, undefined, true).catch(() => undefined);
 					if (mine && latest && compareVersions(latest, mine.version) <= 0) {
-						note(green(`tim-agent ${latest.replace(/^v/, "")} is installed; restarting this session on it…`));
+						note(green(`ta ${latest.replace(/^v/, "")} is installed; restarting this session on it…`));
 						await relaunch(mine.version);
 						return true;
 					}
@@ -1350,7 +1350,7 @@ export async function runTui(
 				return true;
 			}
 			case "version": {
-				note(gray(`tim-agent ${version} · node ${process.version} · ${installDir()}`));
+				note(gray(`ta ${version} · node ${process.version} · ${installDir()}`));
 				// Fresh lookup (bypasses the hourly cache) so the answer is current.
 				const latest = await latestRelease(process.env, undefined, undefined, true);
 				const u = latest ? await checkUpdate(version, process.env, [async () => latest], undefined, true) : undefined;
@@ -1406,7 +1406,7 @@ export async function runTui(
 					const next = verb === "on" ? [...specs.filter((s) => norm(s) !== norm(name)), name] : specs.filter((s) => norm(s) !== norm(name));
 					if (env.TIM_AGENT_PLUGINS !== undefined) note(yellow("TIM_AGENT_PLUGINS is set and overrides plugins.json for this shell"));
 					const file = savePluginSpecs(next, env);
-					note(gray(`${verb === "on" ? "enabled" : "disabled"} ${name} in ${file} - takes effect in the next session (restart tim-agent)`));
+					note(gray(`${verb === "on" ? "enabled" : "disabled"} ${name} in ${file} - takes effect in the next session (restart ta)`));
 					return true;
 				}
 				const loaded = new Set((rt.plugins?.loaded ?? []).map((f) => f));
@@ -1581,12 +1581,12 @@ export async function runTui(
 			case "share": {
 				const dest = String(ps.sessionShareDestination ?? "auto");
 				if (dest === "radius") {
-					note(red("share: sessionShareDestination is radius, which needs a Radius login (tim-agent shares to a GitHub gist; set it to auto or gist)"));
+					note(red("share: sessionShareDestination is radius, which needs a Radius login (ta shares to a GitHub gist; set it to auto or gist)"));
 					return true;
 				}
 				try {
 					const p = exportSession({ cwd: tmpdir(), id: rt.session.id, name: rt.session.settings().name, sessionPath: rt.session.path, branch: rt.session.branch() });
-					const url = execFileSync("gh", ["gist", "create", p, "-d", `tim-agent session ${rt.session.id.slice(0, 8)}`], { encoding: "utf8", timeout: 30_000 }).trim().split("\n").pop();
+					const url = execFileSync("gh", ["gist", "create", p, "-d", `ta session ${rt.session.id.slice(0, 8)}`], { encoding: "utf8", timeout: 30_000 }).trim().split("\n").pop();
 					note(`${gray("shared (secret gist):")} ${url}`);
 				} catch (e) {
 					note(red(`share failed (needs gh logged in): ${(e as Error).message.split("\n")[0]}`));
@@ -1596,7 +1596,7 @@ export async function runTui(
 			case "bug": {
 				// A public issue: version and platform only (no model, session id or paths), and only
 				// after the user has seen exactly what will be posted.
-				const body = `tim-agent ${version}, node ${process.version}, ${process.platform}/${process.arch}\n\n${rest || "(describe the problem)"}`;
+				const body = `ta ${version}, node ${process.version}, ${process.platform}/${process.arch}\n\n${rest || "(describe the problem)"}`;
 				if (!(await confirm(`Open a PUBLIC issue on github.com/${REPO} with:\n\n${body}\n\nPost it?`, { no: "No, don't post", yes: "Yes, post it", noted: ["posting", "not posted"] }))) return true;
 				try {
 					const url = execFileSync("gh", ["issue", "create", "-R", REPO, "-t", rest ? rest.slice(0, 80) : `bug report from ${version}`, "-b", body], { encoding: "utf8", timeout: 30_000 }).trim();
@@ -1652,7 +1652,7 @@ export async function runTui(
 				const what = await picker("Settings", items, { hint: `saved to ${settingsPath()}` });
 				if (what === "theme") {
 					const v = await picker("Theme", ["tim", "pi", "dark", "light"].map((x) => ({ value: x, label: x, description: x === themeNow ? "current" : undefined })), { selected: themeNow, width: 50 });
-					if (v) note(gray(`theme ${v} saved - restart tim-agent to apply (${saveUserSettings({ theme: v === "tim" ? undefined : v }) && settingsPath()})`));
+					if (v) note(gray(`theme ${v} saved - restart ta to apply (${saveUserSettings({ theme: v === "tim" ? undefined : v }) && settingsPath()})`));
 				} else if (what === "model") {
 					const v = await picker("Default model", [{ value: "-", label: "(pi's defaultModel)" }, ...rt.modelIds().map((x) => ({ value: x, label: x }))], { selected: cur.defaultModel, width: 50 });
 					if (v) saveUserSettings({ defaultModel: v === "-" ? undefined : v }), note(gray(`default model: ${v === "-" ? "pi's" : v}`));
@@ -1792,12 +1792,12 @@ export async function runTui(
 					rest.trim() ||
 					(await picker(
 						"Sign in",
-						[{ value: "litellm", label: "LiteLLM (tim-agent key)", description: "~/.config/tim-agent/auth.json" }, { value: "llama.cpp", label: "llama.cpp router", description: "llama.cpp · server URL and optional key" }, ...choices.map((c) => ({ value: c.id, label: c.name, description: `${c.id}${c.signedIn ? ` · signed in (${c.signedIn})` : ""}${c.oauth ? "" : " · API key"}` }))],
+						[{ value: "litellm", label: "LiteLLM (ta's own key)", description: "~/.config/ta/auth.json" }, { value: "llama.cpp", label: "llama.cpp router", description: "llama.cpp · server URL and optional key" }, ...choices.map((c) => ({ value: c.id, label: c.name, description: `${c.id}${c.signedIn ? ` · signed in (${c.signedIn})` : ""}${c.oauth ? "" : " · API key"}` }))],
 						{ width: 80 },
 					));
 				if (!id) return true;
 				if (id === "litellm") {
-					const key = await dialogInput("LiteLLM API key", "saved to ~/.config/tim-agent/auth.json, mode 600");
+					const key = await dialogInput("LiteLLM API key", "saved to ~/.config/ta/auth.json, mode 600");
 					if (key) note(gray(`key saved to ${saveApiKey(key.trim())} - used from the next session (restart or /new)`));
 					return true;
 				}
@@ -1837,7 +1837,7 @@ export async function runTui(
 			case "logout": {
 				const auth = await import("./auth.ts");
 				const stored = Object.keys(auth.readAuth());
-				const id = rest.trim() || (await picker("Sign out", [{ value: "litellm", label: "LiteLLM (tim-agent key)" }, ...stored.map((x) => ({ value: x, label: x }))], { width: 60 }));
+				const id = rest.trim() || (await picker("Sign out", [{ value: "litellm", label: "LiteLLM (ta's own key)" }, ...stored.map((x) => ({ value: x, label: x }))], { width: 60 }));
 				if (!id) return true;
 				if (id === "litellm") note(gray(removeApiKey() ? "saved key removed - the key from models.json is used from the next session" : "no saved key"));
 				else {

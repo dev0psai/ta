@@ -1,61 +1,61 @@
 // Argument parsing and static text. Pure: imported by cli.ts and by tests.
 
-export const HELP = `tim-agent - lean coding agent (pi-agent-core + LiteLLM)
+export const HELP = `ta (tim-agent) - coding agent for the terminal, built on pi's core packages
 
 Usage:
-  tim-agent [@files...] [messages...]   interactive session in this directory (messages are sent first)
-  tim-agent -p, --print "task" [@files...]   headless: run the task, print the final answer
-  tim-agent -p -                 headless, task read from stdin
-  tim-agent --session <id>       resume a pi-format session (full or 8+ char prefix)
-  tim-agent -c, --continue       continue this folder's most recent session
-  tim-agent -r, --resume         pick a session to resume (interactive picker)
-  tim-agent --fork <id>          copy a session into this folder as a new one and continue it
-  tim-agent --no-session         do not save the session (nothing written to disk)
-  tim-agent --session-id <id>    this folder's session with the id, created if missing
-  tim-agent --session-dir <dir>  where sessions are stored and looked up (else PI_CODING_AGENT_SESSION_DIR, sessionDir)
-  tim-agent --agent-dir <dir>    pi config dir (models.json, settings, extensions, skills); default ~/.pi/agent
-  tim-agent -m, --model <ref>    model alias or provider/model, optional :<thinking> (default: the session's, else pi's defaultModel)
-  tim-agent --provider <name>    provider for --model
-  tim-agent --api-key <key>      key for the selected model's provider, this run only
-  tim-agent --models <patterns>  models Ctrl+P cycles (comma list, * globs)
-  tim-agent --thinking <lvl>     off|minimal|low|medium|high|xhigh|max (default high)
-  tim-agent -n, --name <name>    set the session display name
-  tim-agent -y, --yes            with TIM_AGENT_CONFIRM=1: allow risky commands without asking
-  tim-agent -t, --tools <list>   only these tools (comma list, * globs; +name/-name adjust the default set)
-                                 (a thinking level after -t still sets thinking, as in older tim-agent)
-  tim-agent -xt, --exclude-tools <l>   drop these tools (comma list, * globs; MCP tools included)
-  tim-agent -nt, --no-tools | -nbt, --no-builtin-tools   start with no tools / without read, bash, edit, write
-  tim-agent --system-prompt <text|file>          replace the base system prompt (rules files and skills still added)
-  tim-agent --append-system-prompt <text|file>   add to the system prompt (repeatable)
-  tim-agent -e, --extension <path>   load a pi extension or package dir (repeatable; works with -ne)
-  tim-agent --skill <path>       load a skill file or folder (repeatable; works with -ns)
-  tim-agent --prompt-template <path>   load a prompt template file or folder (repeatable; works with -np)
-  tim-agent --theme <path>       a theme file or folder (repeatable); --use-theme <name> picks one; --no-themes
-  tim-agent --no-mcp | -ne, --no-extensions | -ns, --no-skills | -np, --no-prompt-templates | -nc, --no-context-files
-  tim-agent -a, --approve | -na, --no-approve    trust / ignore this project's .pi files for this run
-  tim-agent --offline            no startup network calls (update check); same as PI_OFFLINE=1
-  tim-agent --verbose            full startup listing (overrides quietStartup)
-  tim-agent --tui-mode <mode>    fullscreen (default: scrollable view, search, mouse) or regular (terminal scrollback)
-  tim-agent --export <session> [out.html]   export a session (file or id) to HTML and exit
-  tim-agent --list-models [search]   models in models.json and on the LiteLLM proxy
-  tim-agent install <npm:pkg | git:repo | path>   install a pi package and enable it (also: remove, list)
-  tim-agent update [--force]     install the latest tim-agent release into every install on PATH (TUI: /update)
-  tim-agent --mode json "task"   JSONL events on stdout (pi's json mode), then exit
-  tim-agent --mode rpc           JSONL commands on stdin, responses + events on stdout (pi's rpc mode)
-  tim-agent --session <id> --compact [-p <focus>]   compact a session now
-  tim-agent -v, --version
-  tim-agent -h, --help
+  ta [@files...] [messages...]   interactive session in this directory (messages are sent first)
+  ta -p, --print "task" [@files...]   headless: run the task, print the final answer
+  ta -p -                        headless, task read from stdin
+  ta --session <id>              resume a pi-format session (full or 8+ char prefix)
+  ta -c, --continue              continue this folder's most recent session
+  ta -r, --resume                pick a session to resume (interactive picker)
+  ta --fork <id>                 copy a session into this folder as a new one and continue it
+  ta --no-session                do not save the session (nothing written to disk)
+  ta --session-id <id>           this folder's session with the id, created if missing
+  ta --session-dir <dir>  where sessions are stored and looked up (else PI_CODING_AGENT_SESSION_DIR, sessionDir)
+  ta --agent-dir <dir>           pi config dir (models.json, settings, extensions, skills); default ~/.pi/agent
+  ta -m, --model <ref>           model alias or provider/model, optional :<thinking> (default: the session's, else pi's defaultModel)
+  ta --provider <name>           provider for --model
+  ta --api-key <key>             key for the selected model's provider, this run only
+  ta --models <patterns>  models Ctrl+P cycles (comma list, * globs)
+  ta --thinking <lvl>            off|minimal|low|medium|high|xhigh|max (default high)
+  ta -n, --name <name>           set the session display name
+  ta -y, --yes                   with TA_CONFIRM=1: allow risky commands without asking
+  ta -t, --tools <list>   only these tools (comma list, * globs; +name/-name adjust the default set)
+                                 (a thinking level after -t still sets thinking, as in older ta)
+  ta -xt, --exclude-tools <l>   drop these tools (comma list, * globs; MCP tools included)
+  ta -nt, --no-tools | -nbt, --no-builtin-tools   start with no tools / without read, bash, edit, write
+  ta --system-prompt <text|file>                 replace the base system prompt (rules files and skills still added)
+  ta --append-system-prompt <text|file>   add to the system prompt (repeatable)
+  ta -e, --extension <path>   load a pi extension or package dir (repeatable; works with -ne)
+  ta --skill <path>              load a skill file or folder (repeatable; works with -ns)
+  ta --prompt-template <path>   load a prompt template file or folder (repeatable; works with -np)
+  ta --theme <path>              a theme file or folder (repeatable); --use-theme <name> picks one; --no-themes
+  ta --no-mcp | -ne, --no-extensions | -ns, --no-skills | -np, --no-prompt-templates | -nc, --no-context-files
+  ta -a, --approve | -na, --no-approve           trust / ignore this project's .pi files for this run
+  ta --offline                   no startup network calls (update check); same as PI_OFFLINE=1
+  ta --verbose                   full startup listing (overrides quietStartup)
+  ta --tui-mode <mode>           fullscreen (default: scrollable view, search, mouse) or regular (terminal scrollback)
+  ta --export <session> [out.html]   export a session (file or id) to HTML and exit
+  ta --list-models [search]      models in models.json and on the LiteLLM proxy
+  ta install <npm:pkg | git:repo | path>   install a pi package and enable it (also: remove, list)
+  ta update [--force]            install the latest ta release into every install on PATH (TUI: /update)
+  ta --mode json "task"          JSONL events on stdout (pi's json mode), then exit
+  ta --mode rpc                  JSONL commands on stdin, responses + events on stdout (pi's rpc mode)
+  ta --session <id> --compact [-p <focus>]   compact a session now
+  ta -v, --version
+  ta -h, --help
 
-Interactive (full-screen on a terminal; TIM_AGENT_UI=plain for the line mode):
+Interactive (full-screen on a terminal; TA_UI=plain for the line mode):
   Type / for all commands: /model /thinking /new /resume /tree /fork /clone /copy
   /export /reload /mcp /settings /scoped-models /hotkeys /version /quit and more.
   While it works: Enter steers, Alt+Enter queues a follow-up, Alt+Up takes the queue back, Esc aborts.
   Ctrl+C clears the editor; twice quits. Ctrl+P cycles models, Ctrl+L picks one, Shift+Tab thinking.
   Ctrl+G edits the prompt in $VISUAL/$EDITOR, Ctrl+V pastes an image, Ctrl+O folds tool output,
   Ctrl+T hides thinking, Esc twice on an empty editor opens /tree. @file attaches a file.
-Config: the litellm provider in ~/.pi/agent/models.json (TIM_AGENT_MODELS overrides the file); Hindsight from ~/.hindsight/config.
-Env: TIM_AGENT_HINDSIGHT=0 disables memory; TIM_AGENT_PROGRAM_STATUS=1|0 forces OSC 7501;
-  TIM_AGENT_PLUGINS: pi plugins to load, comma list (else ~/.config/tim-agent/plugins.json).
+Config: the litellm provider in ~/.pi/agent/models.json (TA_MODELS overrides the file); Hindsight from ~/.hindsight/config.
+Env: TA_HINDSIGHT=0 disables memory; TA_PROGRAM_STATUS=1|0 forces OSC 7501;
+  TA_PLUGINS: pi plugins to load, comma list (else ~/.config/ta/plugins.json).
 `;
 
 export interface Args {

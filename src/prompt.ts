@@ -5,6 +5,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { type Skill, skillsBlock } from "./skills.ts";
+import { defaultConfigDir } from "./naming.ts";
 
 const BASE_V1 = `You are tim-agent, a coding assistant working in a terminal on the user's machine.
 Tools: bash (run commands), read (read files), edit (exact unique replacement), write (create/overwrite files),
@@ -55,7 +56,7 @@ const CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md",
 /**
  * Every rules file, as pi loads them plus tim-agent's own:
  *  1. pi's global file in the agent dir (AGENTS.override.md > AGENTS.md > CLAUDE.md),
- *  2. ~/.config/tim-agent/AGENTS.md (TIM_AGENT_AGENTS_MD overrides the path),
+ *  2. ~/.config/ta/AGENTS.md (TA_AGENTS_MD overrides the path),
  *  3. APPEND_SYSTEM.md: <cwd>/.pi/APPEND_SYSTEM.md, else the agent dir's (pi's precedence),
  *  4. one file per directory from the filesystem root down to cwd.
  * The same file is never loaded twice (real path; macOS AGENTS.md == AGENTS.MD).
@@ -80,7 +81,7 @@ export function contextFiles(cwd: string, agentDir = join(homedir(), ".pi", "age
 		for (const name of CANDIDATES) if (add(join(dir, name))) return;
 	};
 	takeDir(agentDir);
-	add(env.TIM_AGENT_AGENTS_MD || join(homedir(), ".config", "tim-agent", "AGENTS.md"));
+	add(env.TIM_AGENT_AGENTS_MD || join(env.TIM_AGENT_CONFIG_DIR || defaultConfigDir(), "AGENTS.md"));
 	if (!add(join(cwd, ".pi", "APPEND_SYSTEM.md"))) add(join(agentDir, "APPEND_SYSTEM.md"));
 	const chain: string[] = [];
 	for (let d = cwd; ; d = dirname(d)) {

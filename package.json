@@ -1,7 +1,7 @@
 {
   "name": "tim-agent",
-  "version": "0.8.74",
-  "description": "Coding agent for the terminal, built on pi's core packages: pi-format sessions, pi extensions, any pi-ai provider, small requests",
+  "version": "0.8.75",
+  "description": "ta: a coding agent for the terminal, built on pi's core packages: pi-format sessions, pi extensions, any pi-ai provider, small requests",
   "keywords": [
     "ai",
     "coding-agent",

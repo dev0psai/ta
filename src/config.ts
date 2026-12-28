@@ -177,7 +177,7 @@ export function loadProvider(path = modelsPath(), providerId = "litellm"): Provi
 	if (!p) throw new Error(`provider "${providerId}" not found in ${path}`);
 	if (!p.baseUrl) throw new Error(`provider "${providerId}" has no baseUrl`);
 	if ((p.api ?? "openai-completions") !== "openai-completions") {
-		throw new Error(`provider "${providerId}" uses api ${p.api}; tim-agent supports openai-completions only`);
+		throw new Error(`provider "${providerId}" uses api ${p.api}; ta supports openai-completions only`);
 	}
 	return { ...p, models: p.models ?? [] };
 }

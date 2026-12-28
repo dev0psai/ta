@@ -117,7 +117,7 @@ jobs:
             $after = [Environment]::GetEnvironmentVariable("TaTestPath", "User")
             if ($after -ne "$long;$dir") { throw "PATH after install is wrong: $($after.Length) chars, ends with: $($after.Substring([Math]::Max(0, $after.Length - 120)))" }
             $v = & "$dir\ta.cmd" --version
-            if ("$v" -notmatch [regex]::Escape("tim-agent ${{ needs.verify.outputs.version }}")) { throw "installed ta says: $v" }
+            if ("$v" -notmatch [regex]::Escape("ta ${{ needs.verify.outputs.version }}")) { throw "installed ta says: $v" }
             Write-Host "installed: $v"
             # Dependencies are the shrinkwrap's (npm ci), not a fresh resolution of ^ ranges.
             $pkgDir = "$dir\node_modules\tim-agent"
@@ -171,7 +171,8 @@ jobs:
           want=$(node -p "require('$g/npm-shrinkwrap.json').packages['node_modules/@earendil-works/pi-codemode'].version")
           got=$(node -p "require('$g/node_modules/@earendil-works/pi-codemode/package.json').version")
           [ "$want" = "$got" ] || { echo "::error::pi-codemode $got, shrinkwrap pins $want"; exit 1; }
-          tim-agent --version | grep -qx "tim-agent ${{ needs.verify.outputs.version }}"
+          ta --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
+          tim-agent --version | grep -qx "ta ${{ needs.verify.outputs.version }}"   # the old command name still works
           sha256sum "$f" > "$f.sha256"
       - name: security check of the tarball (it is public through the brew tap)
         env:

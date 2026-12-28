@@ -7,6 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Entry } from "./session.ts";
+import { cacheDir } from "./naming.ts";
 
 // ---- /resume ---------------------------------------------------------------
 
@@ -78,7 +79,7 @@ interface CacheEntry {
 export type SessionCache = Map<string, CacheEntry>;
 
 export function sessionCachePath(env: NodeJS.ProcessEnv = process.env): string {
-	return join(env.XDG_CACHE_HOME || join(homedir(), ".cache"), "tim-agent", "sessions-v1.json");
+	return join(cacheDir(env), "sessions-v1.json");
 }
 
 export function loadSessionCache(file = sessionCachePath()): SessionCache {
@@ -341,9 +342,9 @@ ${parts.join("\n")}
 `;
 }
 
-/** Write the export; returns the path. Default: <cwd>/tim-agent-<id8>.html. */
+/** Write the export; returns the path. Default: <cwd>/ta-<id8>.html. */
 export function exportSession(o: { cwd: string; id: string; name?: string; sessionPath: string; branch: Entry[]; target?: string }): string {
-	const target = o.target?.trim() ? (isAbsolute(o.target.trim()) ? o.target.trim() : resolve(o.cwd, o.target.trim().replace(/^~(?=\/)/, homedir()))) : join(o.cwd, `tim-agent-${o.id.slice(0, 8)}.html`);
+	const target = o.target?.trim() ? (isAbsolute(o.target.trim()) ? o.target.trim() : resolve(o.cwd, o.target.trim().replace(/^~(?=\/)/, homedir()))) : join(o.cwd, `ta-${o.id.slice(0, 8)}.html`);
 	if (target.endsWith(".jsonl")) writeFileSync(target, readFileSync(o.sessionPath));
 	else writeFileSync(target, sessionHtml(o.name || `session ${o.id.slice(0, 8)}`, o.branch));
 	return target;

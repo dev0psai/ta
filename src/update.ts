@@ -48,7 +48,7 @@ export function runningPackage(runningDir: string): { version: string; dir: stri
 
 function cacheFile(env: NodeJS.ProcessEnv): string {
 	const base = env.XDG_CACHE_HOME || join(homedir(), ".cache");
-	return join(base, "tim-agent", "update.json");
+	return join(base, "ta", "update.json");
 }
 
 function viaGh(env: NodeJS.ProcessEnv): Promise<string | undefined> {
@@ -112,8 +112,8 @@ export async function checkUpdate(current: string, env: NodeJS.ProcessEnv = proc
 		// Homebrew and one from ~/.local/node): then this tab is on the old copy of a new release,
 		// and what it needs is a restart, not an update.
 		const mine = o?.runningDir ? runningPackage(o.runningDir) : undefined;
-		if (mine && compareVersions(v, mine.version) <= 0) return { version: v, notice: `tim-agent ${v} is installed, this tab runs it from ${mine.dir} (started before the update): restart it to run ${v}`, runningOldCopy: true };
-		return { version: v, notice: `tim-agent ${v} is available (running ${current}): /update installs it and reopens this session (shell: tim-agent update)` };
+		if (mine && compareVersions(v, mine.version) <= 0) return { version: v, notice: `ta ${v} is installed, this tab runs it from ${mine.dir} (started before the update): restart it to run ${v}`, runningOldCopy: true };
+		return { version: v, notice: `ta ${v} is available (running ${current}): /update installs it and reopens this session (shell: ta update)` };
 	} catch {
 		return undefined;
 	}

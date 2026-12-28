@@ -130,7 +130,7 @@ function callbackServer(port: number): Promise<{ server: Server; port: number; c
 				return;
 			}
 			res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(
-				u.searchParams.get("error") ? `<p>Sign-in failed: ${u.searchParams.get("error")}. You can close this tab.</p>` : "<p>tim-agent: signed in. You can close this tab.</p>",
+				u.searchParams.get("error") ? `<p>Sign-in failed: ${u.searchParams.get("error")}. You can close this tab.</p>` : "<p>ta: signed in. You can close this tab.</p>",
 			);
 			deliver(u);
 		});

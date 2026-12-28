@@ -4,6 +4,7 @@
 // +0.05 s. Same flag tsm's server uses. env -S works on macOS/Linux; Windows uses npm's shim.
 // tim-agent CLI: headless (-p) and a plain interactive loop.
 
+import "./env-names.ts"; // first: TA_* -> TIM_AGENT_*, ~/.config/ta
 import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -123,7 +124,7 @@ function resolveSessionFlags(args: Args): void {
 function exportFile(file: string, output?: string): number {
 	const path = existsSync(file) ? resolve(file) : findSessionFile(sessionsRoot(), file);
 	if (!path) {
-		process.stderr.write(`tim-agent: session ${file} not found\n`);
+		process.stderr.write(`ta: session ${file} not found\n`);
 		return 1;
 	}
 	const s = SessionStore.open(path);
@@ -186,7 +187,7 @@ async function jsonMode(args: Args): Promise<number> {
 /** --mode rpc: commands on stdin (LF-framed JSON), responses and events on stdout. */
 async function rpcMode(args: Args): Promise<number> {
 	if (args.rest.some((r) => r.startsWith("@"))) {
-		process.stderr.write("tim-agent: rpc mode does not take @file arguments; send them in a prompt command\n");
+		process.stderr.write("ta: rpc mode does not take @file arguments; send them in a prompt command\n");
 		return 2;
 	}
 	const emit = jsonlWriter();
@@ -304,7 +305,7 @@ async function interactive(args: Args): Promise<number> {
 		mode: "print",
 		ownsPane: true,
 	});
-	process.stderr.write(dim(`tim-agent ${version()} · ${rt.modelId} · session ${rt.session.id.slice(0, 8)} · /quit to exit\n`));
+	process.stderr.write(dim(`ta ${version()} · ${rt.modelId} · session ${rt.session.id.slice(0, 8)} · /quit to exit\n`));
 	rt.reporter.status("idle");
 	watchUpdates(version(), (u) => process.stderr.write(`\x1b[33m${u.notice}\x1b[39m\n`));
 	// Esc/Ctrl-C during a run aborts the run instead of exiting.
@@ -377,7 +378,7 @@ function packageCommand(argv: string[]): number | undefined {
 	}
 	const source = rest.find((r) => !r.startsWith("-"));
 	if (!source) {
-		process.stderr.write(`usage: tim-agent ${sub} <npm:name[@ver] | git:host/path[@ref] | https://… | path>\n`);
+		process.stderr.write(`usage: ta ${sub} <npm:name[@ver] | git:host/path[@ref] | https://… | path>\n`);
 		return 2;
 	}
 	try {
@@ -386,7 +387,7 @@ function packageCommand(argv: string[]): number | undefined {
 		return 0;
 	} catch (e) {
 		const err = e as Error & { stderr?: string };
-		process.stderr.write(`tim-agent ${sub}: ${(err.stderr || err.message).trim()}\n`);
+		process.stderr.write(`ta ${sub}: ${(err.stderr || err.message).trim()}\n`);
 		return 1;
 	}
 }
@@ -464,7 +465,7 @@ async function main(argv: string[]): Promise<number> {
 			process.stdout.write(`${list.map((p) => `${p.signedIn ? "●" : "○"} ${p.id.padEnd(28)} ${p.name}${p.signedIn ? ` (${p.signedIn})` : ""}`).join("\n")}\n\nusage: tim-agent auth login <provider> [--api-key] [--no-browser] | logout <provider>\n`);
 			return 0;
 		} catch (e) {
-			process.stderr.write(red(`tim-agent auth: ${(e as Error).message}\n`));
+			process.stderr.write(red(`ta auth: ${(e as Error).message}\n`));
 			return 1;
 		}
 	}
@@ -474,14 +475,14 @@ async function main(argv: string[]): Promise<number> {
 		try {
 			const r = await selfUpdate(version(), { force: argv.includes("--force"), exiting: true, log: (m) => process.stderr.write(dim(`${m}\n`)) });
 			if (!r) {
-				process.stdout.write(`tim-agent ${version()} is the latest release (--force reinstalls)\n`);
+				process.stdout.write(`ta ${version()} is the latest release (--force reinstalls)\n`);
 				return 0;
 			}
 			for (const [p, err] of Object.entries(r.failed)) process.stderr.write(red(`${p}: ${err}\n`));
 			if (r.installed.length) process.stdout.write(`tim-agent ${r.from} → ${r.to}: ${r.installed.join(", ")}\n`);
 			return Object.keys(r.failed).length ? 1 : 0;
 		} catch (e) {
-			process.stderr.write(`tim-agent update: ${(e as Error).message}\n`);
+			process.stderr.write(`ta update: ${(e as Error).message}\n`);
 			return 1;
 		}
 	}
@@ -493,10 +494,10 @@ async function main(argv: string[]): Promise<number> {
 		return 2;
 	}
 	applyProcessFlags(args);
-	await import("./http.ts").then((m) => m.configureHttp()).catch((e) => process.stderr.write(`tim-agent: http settings: ${(e as Error).message}\n`));
+	await import("./http.ts").then((m) => m.configureHttp()).catch((e) => process.stderr.write(`ta: http settings: ${(e as Error).message}\n`));
 	if (args.tuiMode) process.env.TIM_AGENT_TUI_MODE = args.tuiMode;
 	if (args.version) {
-		process.stdout.write(`tim-agent ${version()}\n`);
+		process.stdout.write(`ta ${version()}\n`);
 		return 0;
 	}
 	if (args.help) {

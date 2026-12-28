@@ -38,7 +38,7 @@ test("falls through fetchers; caches results and failures for an hour", async ()
 	assert.equal(await checkUpdate("0.7.8", e2, [fail], t0), undefined);
 	assert.equal(await checkUpdate("0.7.8", e2, [ok], t0 + 1000), undefined, "failure cached too");
 	assert.equal((await checkUpdate("0.7.8", e2, [ok], t0 + TTL_MS + 1))?.version, "0.9.0", "rechecks after an hour");
-	assert.deepEqual(JSON.parse(readFileSync(join(e2.XDG_CACHE_HOME!, "tim-agent", "update.json"), "utf8")).latest, "v0.9.0");
+	assert.deepEqual(JSON.parse(readFileSync(join(e2.XDG_CACHE_HOME!, "ta", "update.json"), "utf8")).latest, "v0.9.0");
 });
 
 test("watchUpdates announces each new version once, not every tick", async () => {

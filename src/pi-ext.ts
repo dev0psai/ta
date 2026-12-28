@@ -35,6 +35,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { getTheme } from "./theme.ts";
+import { configDir } from "./user-settings.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
 
@@ -372,7 +373,7 @@ export class PiExtensionHost {
 		this.onDisplay = o.onDisplay ?? (() => {});
 		const host = this;
 		const need = <T>(v: T | undefined, what: string): T => {
-			if (v === undefined) throw new Error(`${what} is not available in tim-agent ${o.mode} mode`);
+			if (v === undefined) throw new Error(`${what} is not available in ta ${o.mode} mode`);
 			return v;
 		};
 		this.ctx = {
@@ -584,7 +585,7 @@ export class PiExtensionHost {
 	};
 
 	private need<T>(v: T | undefined, what: string): T {
-		if (v === undefined) throw new Error(`${what} is not available in tim-agent here`);
+		if (v === undefined) throw new Error(`${what} is not available in ta here`);
 		return v;
 	}
 
@@ -726,7 +727,7 @@ export class PiExtensionHost {
 
 // ---- which plugins ---------------------------------------------------------
 export function pluginConfigPath(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_PLUGINS_FILE || join(env.TIM_AGENT_CONFIG_DIR || join(homedir(), ".config", "tim-agent"), "plugins.json");
+	return env.TIM_AGENT_PLUGINS_FILE || join(configDir(env), "plugins.json");
 }
 
 /** Plugin specs from TIM_AGENT_PLUGINS, else plugins.json, else defaults. */

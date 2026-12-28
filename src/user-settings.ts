@@ -6,6 +6,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { defaultConfigDir } from "./naming.ts";
 
 export interface UserSettings {
 	theme?: string; // "tim" | "pi" | a pi theme name
@@ -32,7 +33,7 @@ export interface UserSettings {
 }
 
 export function configDir(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_CONFIG_DIR || join(homedir(), ".config", "tim-agent");
+	return env.TIM_AGENT_CONFIG_DIR || defaultConfigDir();
 }
 
 export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -53,6 +54,16 @@ export function saveUserSettings(patch: Partial<UserSettings>, env: NodeJS.Proce
 	const p = settingsPath(env);
 	mkdirSync(dirname(p), { recursive: true });
 	writeFileSync(p, `${JSON.stringify(next, null, 2)}\n`);
+	// tsm (and ta versions before the rename) read ~/.config/tim-agent/settings.json: keep it in
+	// step while that folder exists, so a theme picked here still reaches them.
+	if (!env.TIM_AGENT_SETTINGS && !env.TIM_AGENT_CONFIG_DIR) {
+		const legacy = join(homedir(), ".config", "tim-agent", "settings.json");
+		if (legacy !== p && existsSync(dirname(legacy))) {
+			try {
+				writeFileSync(legacy, `${JSON.stringify(next, null, 2)}\n`);
+			} catch {}
+		}
+	}
 	return next;
 }
 

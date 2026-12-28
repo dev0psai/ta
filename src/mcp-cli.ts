@@ -75,7 +75,7 @@ export async function mcpCommand(argv: string[], env: NodeJS.ProcessEnv = proces
 			const j = readJson(f);
 			j.mcpServers = { ...(j.mcpServers ?? {}), [name]: spec };
 			writeJson(f, j);
-			out(`${name}: added to ${f} (check it with: tim-agent mcp list)\n`);
+			out(`${name}: added to ${f} (check it with: ta mcp list)\n`);
 			return 0;
 		}
 		if (verb === "remove") {
@@ -134,7 +134,7 @@ export async function mcpCommand(argv: string[], env: NodeJS.ProcessEnv = proces
 		process.stderr.write(USAGE);
 		return 2;
 	} catch (e) {
-		process.stderr.write(`tim-agent mcp: ${(e as Error).message}\n`);
+		process.stderr.write(`ta mcp: ${(e as Error).message}\n`);
 		return 1;
 	}
 }

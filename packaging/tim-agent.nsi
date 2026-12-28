@@ -11,7 +11,7 @@ Unicode true
   !error "TGZ is required"
 !endif
 
-Name "tim-agent ${VERSION}"
+Name "ta ${VERSION}"
 OutFile "tim-agent-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\tim-agent"
 RequestExecutionLevel user
@@ -66,7 +66,7 @@ Section "tim-agent" SEC_MAIN
   !insertmacro FIND_NODE
   SetOutPath "$INSTDIR"
   File "${TGZ}"
-  DetailPrint "Installing tim-agent ${VERSION} into $INSTDIR ..."
+  DetailPrint "Installing ta ${VERSION} into $INSTDIR ..."
   ; --ignore-scripts: no dependency runs code at install time (ta needs none of them).
   nsExec::ExecToStack '"$NodeExe" "$NpmCli" install --global --prefix "$INSTDIR" --no-fund --no-audit --ignore-scripts "$INSTDIR\${TGZ}"'
   Pop $0
@@ -102,7 +102,7 @@ Section "tim-agent" SEC_MAIN
     DetailPrint "could not add $INSTDIR to PATH: $1"
   ${EndIf}
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayName" "tim-agent"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayName" "ta (tim-agent)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "Publisher" "DevOpsAI"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "UninstallString" "$INSTDIR\uninstall.exe"

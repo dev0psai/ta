@@ -297,7 +297,7 @@ export class Runtime {
 				return this.models.streamSimple(m, c, o2 as never);
 			},
 			sessionId: this.session.id,
-			identity: { attribution: { name: "tim-agent", url: "https://github.com/bikboy/tim-agent" } },
+			identity: { attribution: { name: "ta", url: "https://github.com/dev0psai/ta" } },
 			// pi's turn_end boundary for plugins (refusal-fallback): they may append
 			// session entries (context_edit, custom_message) and ask for one more request.
 			finishTurn: async (turn) => {
@@ -1474,8 +1474,8 @@ export class Runtime {
 	/** Resume command for OSC 7577 (pi-compatible flags). */
 	resumeArgv(): string[] {
 		// A plain command name: herdr rejects paths ("invalid_resume_argv"), and
-		// the installed bin is on PATH wherever tim-agent was started from.
-		return [process.env.TIM_AGENT_BIN || "tim-agent", "--session", this.session.id];
+		// the installed bin is on PATH wherever ta was started from (every install has ta and tim-agent).
+		return [process.env.TIM_AGENT_BIN || "ta", "--session", this.session.id];
 	}
 
 	/**
@@ -1820,10 +1820,10 @@ function stable(v: unknown): string {
 /** pi.registerProvider argument -> a models.json provider (only the shapes tim-agent can talk). */
 function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
 	const id = String(p.id ?? p.name ?? "");
-	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: tim-agent supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");
+	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: ta supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");
 	if (id === HOME_PROVIDER) throw new Error(`pi.registerProvider: ${HOME_PROVIDER} comes from models.json`);
 	const api = String(p.api ?? "openai-completions");
-	if (!(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} is not supported by tim-agent`);
+	if (!(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} is not supported by ta`);
 	const models = ((p.models as Array<Record<string, unknown>>) ?? []).map((m) => ({ ...m, id: String(m.id) })) as ProviderSpec["models"];
 	return { id, spec: { baseUrl: String(p.baseUrl), api, apiKey: p.apiKey as string | undefined, name: p.name as string | undefined, headers: p.headers as Record<string, string> | undefined, compat: p.compat as Record<string, unknown> | undefined, models } };
 }
@@ -1919,7 +1919,7 @@ function safeCatalog(path: string, log?: (m: string) => void): Catalog {
 function firstBuiltinModel(cat: Catalog): string {
 	const id = Object.keys(cat.providers).sort()[0];
 	const first = id ? cat.providers[id]!.models[0]?.id : undefined;
-	if (!id || !first) throw new Error("no model available: add `litellm` to models.json, or sign in with `tim-agent auth login <provider>` (see README, First run)");
+	if (!id || !first) throw new Error("no model available: add `litellm` to models.json, or sign in with `ta auth login <provider>` (see README, First run)");
 	return refOf(id, first);
 }
 
