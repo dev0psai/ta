@@ -4,7 +4,8 @@
  * voice-input.ts - push-to-talk dictation for pi.
  *
  * Local-only STT: ffmpeg (AVFoundation mic) -> whisper.cpp (GGML large-v3-turbo)
- * via ~/.pi/agent/bin/pi-dictate.sh. No API, no model quota, works offline.
+ * via pi's ~/.pi/agent/bin/pi-dictate.sh, else the bundled ta-dictate.sh. No API, no model
+ * quota, works offline.
  *
  * Chords (also available as commands, which always work):
  *   ctrl+shift+space / alt+shift+space   toggle recording → transcript to editor
@@ -27,12 +28,13 @@ import { Type } from "typebox";
 const IS_WIN = process.platform === "win32";
 // Windows uses a cmd.exe recorder (ffmpeg dshow + whisper.cpp); macOS/Linux a
 // shell script (ffmpeg AVFoundation + whisper.cpp).
-// The recorder: PI_DICTATE_BIN, else pi's copy (~/.pi/agent/bin), else the one
-// bundled with tim-agent (next to this file), so voice works without pi installed.
+// The recorder: PI_DICTATE_BIN, else pi's copy (~/.pi/agent/bin/pi-dictate.*), else the one
+// bundled with tim-agent (ta-dictate.*, next to this file), so voice works without pi installed.
 const RECORDER = IS_WIN ? "pi-dictate.cmd" : "pi-dictate.sh";
+const BUNDLED = IS_WIN ? "ta-dictate.cmd" : "ta-dictate.sh";
 const SCRIPT =
   process.env.PI_DICTATE_BIN ??
-  [join(homedir(), ".pi", "agent", "bin", RECORDER), join(dirname(fileURLToPath(import.meta.url)), RECORDER)].find((p) => existsSync(p)) ??
+  [join(homedir(), ".pi", "agent", "bin", RECORDER), join(dirname(fileURLToPath(import.meta.url)), BUNDLED)].find((p) => existsSync(p)) ??
   join(homedir(), ".pi", "agent", "bin", RECORDER);
 // cmd.exe + SSH stdout redirection is unreliable on Windows, so the recorder
 // also writes the transcript to last.txt; read that when stdout comes back empty.

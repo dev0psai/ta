@@ -1,11 +1,13 @@
 #!/bin/bash
-# pi-dictate.sh - record from the mic, transcribe locally with whisper.cpp.
+# ta-dictate.sh - record from the mic, transcribe locally with whisper.cpp.
+# tim-agent's bundled copy of the recorder pi setups keep as ~/.pi/agent/bin/pi-dictate.sh
+# (ta uses that one when it exists). Settings keep pi's PI_DICTATE_* names.
 #
 # Usage:
-#   pi-dictate.sh start        begin recording (backgrounds ffmpeg, returns)
-#   pi-dictate.sh stop         stop recording, print transcript on stdout
-#   pi-dictate.sh cancel       stop recording, discard audio
-#   pi-dictate.sh once [secs]  record for N seconds (default 8), print transcript
+#   ta-dictate.sh start        begin recording (backgrounds ffmpeg, returns)
+#   ta-dictate.sh stop         stop recording, print transcript on stdout
+#   ta-dictate.sh cancel       stop recording, discard audio
+#   ta-dictate.sh once [secs]  record for N seconds (default 8), print transcript
 #
 # Env:
 #   PI_DICTATE_DEVICE  ffmpeg avfoundation audio index (0-4)
@@ -51,7 +53,7 @@ resolve_device() {
   idx="$(printf '%s\n' "$pick" | sed -nE 's/^\[[^]]*\] \[([0-9]+)\].*/\1/p' | head -1)"
   [ -z "$idx" ] && idx="$(printf '%s\n' "$pick" | sed -nE 's/.*\[([0-9]+)\].*/\1/p' | head -1)"
   if [ -z "$idx" ]; then
-    echo "pi-dictate: no usable audio input found (set PI_DICTATE_DEVICE or PI_DICTATE_MIC)" >&2
+    echo "ta-dictate: no usable audio input found (set PI_DICTATE_DEVICE or PI_DICTATE_MIC)" >&2
     echo "available:" >&2
     printf '%s\n' "$names" >&2
     return 1
@@ -80,7 +82,7 @@ fi
 
 mkdir -p "$STATE_DIR"
 
-die() { echo "pi-dictate: $*" >&2; exit 1; }
+die() { echo "ta-dictate: $*" >&2; exit 1; }
 
 start() {
   resolve_device || return 1
@@ -173,7 +175,7 @@ transcribe_wav() {
       "$WHISPER_BIN" -m "$MODEL" -f "$wav" -otxt -of "$STATE_DIR/out" -l "$first" \
         ${PROMPT_OPT[@]+"${PROMPT_OPT[@]}"} >>"$STATE_DIR/whisper.log" 2>&1 ||
         die "whisper failed: $(tail -3 "$STATE_DIR/whisper.log" 2>/dev/null)"
-      echo "pi-dictate: detected '$detected' (not in $allowed), re-ran as $first" >>"$STATE_DIR/whisper.log"
+      echo "ta-dictate: detected '$detected' (not in $allowed), re-ran as $first" >>"$STATE_DIR/whisper.log"
     fi
   fi
 
@@ -188,7 +190,7 @@ transcribe_wav() {
             s/[[:space:]]+/ /g; s/^ //; s/ $//')"
   case "$(printf '%s' "$text" | tr 'A-Z' 'a-z')" in
     ""|"thank you."|"thanks for watching!"|"thank you for watching."|"you")
-      if [ -n "${PI_DICTATE_VERBOSE:-}" ]; then echo "pi-dictate: discarded '$text'" >&2; fi
+      if [ -n "${PI_DICTATE_VERBOSE:-}" ]; then echo "ta-dictate: discarded '$text'" >&2; fi
       printf ''
       return 0
       ;;
@@ -243,6 +245,6 @@ case "${1:-once}" in
     exit 0   # ffmpeg -list_devices always exits non-zero; doctor is not an error
     ;;
   *)
-    die "usage: pi-dictate.sh {start|stop|cancel|once [secs]|file <path>|doctor}"
+    die "usage: ta-dictate.sh {start|stop|cancel|once [secs]|file <path>|doctor}"
     ;;
 esac

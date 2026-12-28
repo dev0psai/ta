@@ -24,7 +24,7 @@ const walk = (d) => {
 walk(root);
 
 // 1. files
-const allowed = /^(dist\/[\w.-]+\.js|voice\/[\w.-]+\.(ts|sh|cmd)|README\.md|LICENSE|package\.json|npm-shrinkwrap\.json)$/;
+const allowed = /^(dist\/[\w.-]+\.js|voice\/[\w.-]+\.(ts|sh|cmd|ps1|md)|README\.md|LICENSE|package\.json|npm-shrinkwrap\.json)$/;
 for (const f of files) if (!allowed.test(f)) problems.push(`unexpected file: ${f}`);
 
 // 2. install scripts

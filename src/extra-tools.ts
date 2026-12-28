@@ -1,7 +1,7 @@
 // Tools that pi gets from extensions (web search, memory, transcription), rebuilt small:
 //   web_search / web_fetch   LiteLLM search_tools proxy (Brave, Tavily fallback)
 //   hindsight_recall / _retain / _reflect   explicit memory, next to the automatic recall/retain
-//   transcribe_audio         local whisper.cpp through pi's pi-dictate script
+//   transcribe_audio         local whisper.cpp through the dictation script (pi's, or voice/ta-dictate.*)
 // Each tool is registered only when its backend is configured on this host,
 // so a host without it pays no prompt tokens for a tool that cannot work.
 
@@ -163,11 +163,14 @@ export function hindsightTools(cfg: HindsightConfig): AgentTool<any>[] {
 	];
 }
 
-/** The dictation script: PI_DICTATE_BIN, pi's (~/.pi/agent/bin), else the one bundled with tim-agent. */
+/**
+ * The dictation script: PI_DICTATE_BIN, pi's (~/.pi/agent/bin/pi-dictate.*), else the one bundled
+ * with tim-agent (voice/ta-dictate.*).
+ */
 export function dictateScript(env: NodeJS.ProcessEnv = process.env): string | undefined {
-	const name = process.platform === "win32" ? "pi-dictate.cmd" : "pi-dictate.sh";
+	const ext = process.platform === "win32" ? "cmd" : "sh";
 	if (env.PI_DICTATE_BIN) return existsSync(env.PI_DICTATE_BIN) ? env.PI_DICTATE_BIN : undefined;
-	return [join(homedir(), ".pi", "agent", "bin", name), join(dirname(fileURLToPath(import.meta.url)), "..", "voice", name)].find((p) => existsSync(p));
+	return [join(homedir(), ".pi", "agent", "bin", `pi-dictate.${ext}`), join(dirname(fileURLToPath(import.meta.url)), "..", "voice", `ta-dictate.${ext}`)].find((p) => existsSync(p));
 }
 
 export function transcribeTool(script: string): AgentTool<any> {

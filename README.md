@@ -216,7 +216,7 @@ Inside a herdr pane (`HERDR_ENV=1`), tim-agent reports to the herdr socket the w
 
 ## pi parity
 
-- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`; `transcribe_audio` (pi's `pi-dictate` script). Each is added only when its backend exists on the host. `TIM_AGENT_TOOLS=core` keeps just the four core tools.
+- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`; `transcribe_audio` (local whisper.cpp: pi's `pi-dictate` script, else the bundled `voice/ta-dictate`). Each is added only when its backend exists on the host. `TIM_AGENT_TOOLS=core` keeps just the four core tools.
 - **Skills:** found where pi finds them: `~/.pi/agent/skills`, `~/.agents/skills`, pi packages, and project `.pi/skills` / `.agents/skills`. They are advertised in the system prompt; `/skill:name args` forces one.
 - **Defaults:** pi's `defaultModel` (litellm provider) and `defaultThinkingLevel` from `settings.json`.
 - **One writer per session:** `<session>.jsonl.lock`. Resuming a session that another live process holds is refused (`TIM_AGENT_FORCE=1` overrides).

@@ -1,14 +1,16 @@
 @echo off
-REM pi-dictate.cmd - record from the mic, transcribe locally with whisper.cpp.
-REM Windows counterpart of ~/.pi/agent/bin/pi-dictate.sh (macOS/AVFoundation).
+REM ta-dictate.cmd - record from the mic, transcribe locally with whisper.cpp.
+REM tim-agent's bundled copy of the recorder pi setups keep as ~/.pi/agent/bin/pi-dictate.cmd
+REM (ta uses that one when it exists). Settings keep pi's PI_DICTATE_* names.
+REM Windows counterpart of ta-dictate.sh (macOS/AVFoundation).
 REM
 REM Usage:
-REM   pi-dictate.cmd start        begin recording (backgrounds ffmpeg, returns)
-REM   pi-dictate.cmd stop         stop recording, print transcript on stdout
-REM   pi-dictate.cmd cancel       stop recording, discard audio
-REM   pi-dictate.cmd once [secs]  record N seconds (default 8), print transcript
-REM   pi-dictate.cmd file <path>  transcribe an existing audio/video file
-REM   pi-dictate.cmd doctor       show diagnostics
+REM   ta-dictate.cmd start        begin recording (backgrounds ffmpeg, returns)
+REM   ta-dictate.cmd stop         stop recording, print transcript on stdout
+REM   ta-dictate.cmd cancel       stop recording, discard audio
+REM   ta-dictate.cmd once [secs]  record N seconds (default 8), print transcript
+REM   ta-dictate.cmd file <path>  transcribe an existing audio/video file
+REM   ta-dictate.cmd doctor       show diagnostics
 REM
 REM Env:
 REM   PI_DICTATE_MIC     dshow device name substring (default: Microphone (USB Audio))
@@ -41,7 +43,7 @@ if /i "%CMD%"=="cancel"   goto :cancel
 if /i "%CMD%"=="once"     goto :once
 if /i "%CMD%"=="file"     goto :file
 if /i "%CMD%"=="doctor"   goto :doctor
-echo pi-dictate: usage: pi-dictate.cmd {start^|stop^|cancel^|once [secs]^|file ^<path^>^|doctor} 1>&2
+echo ta-dictate: usage: ta-dictate.cmd {start^|stop^|cancel^|once [secs]^|file ^<path^>^|doctor} 1>&2
 exit /b 1
 
 :start
@@ -56,7 +58,7 @@ powershell -NoProfile -Command "Start-Sleep -Milliseconds 400" >nul 2>&1
 powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \"Name='ffmpeg.exe'\" | Sort-Object CreationDate -Descending | Select-Object -First 1).ProcessId" > "%PIDFILE%" 2>nul
 set /p PID=<"%PIDFILE%"
 if "%PID%"=="" (
-  echo pi-dictate: could not open microphone "%MICNAME%" 1>&2
+  echo ta-dictate: could not open microphone "%MICNAME%" 1>&2
   exit /b 1
 )
 exit /b 0
@@ -96,23 +98,23 @@ exit /b %ERRORLEVEL%
 :file
 set "SRC=%~2"
 if "%SRC%"=="" (
-  echo pi-dictate: no file given 1>&2
+  echo ta-dictate: no file given 1>&2
   exit /b 1
 )
 if not exist "%SRC%" (
-  echo pi-dictate: no such file: %SRC% 1>&2
+  echo ta-dictate: no such file: %SRC% 1>&2
   exit /b 1
 )
 set "AUDIO=%STATE%\file.wav"
 %FFMPEG% -hide_banner -loglevel error -y -i "%SRC%" -ac 1 -ar 16000 -c:a pcm_s16le "%AUDIO%" || (
-  echo pi-dictate: could not decode audio: %SRC% 1>&2
+  echo ta-dictate: could not decode audio: %SRC% 1>&2
   exit /b 1
 )
 goto :transcribe
 
 :transcribe
 if not exist "%AUDIO%" (
-  echo pi-dictate: no audio recorded 1>&2
+  echo ta-dictate: no audio recorded 1>&2
   exit /b 1
 )
 for %%A in ("%AUDIO%") do set "ASIZE=%%~zA"
@@ -121,11 +123,11 @@ if "%ASIZE%"=="0" (
   exit /b 0
 )
 if not exist "%WHISPER%" (
-  echo pi-dictate: whisper-cli not found at %WHISPER% 1>&2
+  echo ta-dictate: whisper-cli not found at %WHISPER% 1>&2
   exit /b 1
 )
 if not exist "%MODEL%" (
-  echo pi-dictate: model missing: %MODEL% 1>&2
+  echo ta-dictate: model missing: %MODEL% 1>&2
   exit /b 1
 )
 if exist "%OUTTXT%" del /f /q "%OUTTXT%" >nul 2>&1
@@ -133,14 +135,14 @@ set "OF=%STATE%\out_%RANDOM%"
 "%WHISPER%" -m "%MODEL%" -f "%AUDIO%" -otxt -of "!OF!" -l %LANG% -nt -np >"%STATE%\whisper_%RANDOM%.log" 2>&1
 set "OUTTXT=!OF!.txt"
 if not exist "%OUTTXT%" (
-  echo pi-dictate: transcription failed 1>&2
+  echo ta-dictate: transcription failed 1>&2
   exit /b 1
 )
 REM Normalise the transcript via clean.ps1 (installed next to this script).
-REM It also writes last.txt, which the pi extension reads when stdout is lost.
+REM It also writes last.txt, which the voice extension reads when stdout is lost.
 set "CLEAN=%~dp0clean.ps1"
 if not exist "%CLEAN%" (
-  echo pi-dictate: clean.ps1 missing at %CLEAN% 1>&2
+  echo ta-dictate: clean.ps1 missing at %CLEAN% 1>&2
   exit /b 1
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%CLEAN%" -In "!OUTTXT!"

@@ -204,7 +204,7 @@ test("voice works without pi: bundled recorder and extension", async () => {
 	process.env.HOME = empty;
 	try {
 		const { homedir } = await import("node:os");
-		if (homedir() === empty) assert.match(dictateScript({} as never) ?? "", /[\\/]voice[\\/]pi-dictate\.(sh|cmd)$/);
+		if (homedir() === empty) assert.match(dictateScript({} as never) ?? "", /[\\/]voice[\\/]ta-dictate\.(sh|cmd)$/);
 	} finally {
 		process.env.HOME = home;
 	}
