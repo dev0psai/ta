@@ -77,10 +77,33 @@ packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsA
 titled "New package: DevOpsAI.TimAgent version X.Y.Z" (or `wingetcreate` / `komac`).
 After it is listed: `winget install tim-agent`.
 
-## Going public: checklist
+## Going public: dev0psai/tim-agent
 
-- Secrets in the repo history: scan with `gitleaks detect` (the history includes bench notes
-  and host names; the shipped tarball has been checked, the repo has not).
-- `update.ts` already falls back to an anonymous API call once the repo is public; `gh` is then
-  optional for `tim-agent update`.
-- The tap can then point `url` at the source repo's release asset and stop carrying tarballs.
+The public source repo is **dev0psai/tim-agent**, private until the checks below are done. It
+started as one clean commit (no history: the old history in bikboy/tim-agent holds a personal
+email, a private IP in a deleted file, and machine/tab names in commit messages). bikboy/tim-agent
+stays the working repo until the switch.
+
+Already done (both repos):
+- CI runners per repo: GitHub's runners unless the repo variable `SELF_HOSTED` is `true`
+  (bikboy/tim-agent only). Pull requests always run on GitHub's runners, so a fork's code never
+  reaches a self-hosted machine. dev0psai/tim-agent's first CI run: all green on GitHub's runners
+  (Linux, Windows, macOS; Node 22 and 24).
+- Package check, gitleaks, `npm audit`, signatures, OSV; the private-word list comes from the
+  `PRIVATE_WORDS` secret, not from the public script.
+- README written for outside users; no machine, tab or workplace names in code, tests, workflows.
+- Dependabot alerts and security fixes on.
+
+Before making it public:
+1. Read the tree once more as a stranger (`git grep` for anything personal; README; packaging).
+2. Settings: Actions -> "Require approval for all outside collaborators" for fork PRs; branch
+   protection on main (PR + CI required); secret scanning + push protection on (free when public).
+3. Make it public: `gh repo edit dev0psai/tim-agent --visibility public --accept-visibility-change-consequences`.
+
+Switching releases over (after it is public):
+1. `TAP_DEPLOY_KEY` secret on dev0psai/tim-agent (the tap's deploy key), `PRIVATE_WORDS` is set.
+2. `REPO` in `src/update.ts` -> `dev0psai/tim-agent`: update checks then work anonymously, no `gh`.
+3. Release vX.Y.Z from dev0psai/tim-agent; bikboy/tim-agent's last release points users at it
+   (old installs keep updating through the tap: brew, or `tim-agent update`, which reads REPO).
+4. Archive bikboy/tim-agent (stays private) and remove its runners.
+5. homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).
