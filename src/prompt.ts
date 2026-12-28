@@ -126,7 +126,8 @@ export function systemPrompt(cwd: string, files = contextFiles(cwd), skills: Ski
 	const parts = [
 		// pi --system-prompt: replaces the base prompt; context files and skills still follow.
 		base ?? (style === "v1" ? BASE_V1 : style === "v4" ? BASE_V4 : style === "v3" ? BASE_V3 : BASE_V2),
-		`${model ? `Model: ${model} (LiteLLM router)\n` : ""}Working directory: ${cwd}\nDate: ${new Date().toISOString().slice(0, 10)}`,
+		// A model ref without a provider is a LiteLLM router alias ("main"); "anthropic/…" etc. are direct.
+		`${model ? `Model: ${model}${model.includes("/") ? "" : " (LiteLLM router)"}\n` : ""}Working directory: ${cwd}\nDate: ${new Date().toISOString().slice(0, 10)}`,
 	];
 	if (files.length) parts.push(contextBlock(files));
 	const sk = skillsBlock(skills);

@@ -660,14 +660,14 @@ export async function runTui(
 	runningTimer.unref();
 
 	// ---- confirmation dialog (risky commands) --------------------------------
-	const confirm = (question: string) =>
+	const confirm = (question: string, labels: { no: string; yes: string; noted?: [string, string] } = { no: "No, block it", yes: "Yes, run it" }) =>
 		new Promise<boolean>((resolve) => {
 			const box = new Container();
 			box.addChild(new Text(yellow(question), PAD, 0));
 			const list = new SelectList(
 				[
-					{ value: "no", label: "No, block it" },
-					{ value: "yes", label: "Yes, run it" },
+					{ value: "no", label: labels.no },
+					{ value: "yes", label: labels.yes },
 				],
 				2,
 				selectTheme,
@@ -678,7 +678,8 @@ export async function runTui(
 			const done = (ok: boolean) => {
 				handle.hide();
 				tui.setFocus(editor);
-				note(ok ? yellow("  allowed") : red("  blocked"));
+				const [yesNote, noNote] = labels.noted ?? ["allowed", "blocked"];
+				note(ok ? yellow(`  ${yesNote}`) : red(`  ${noNote}`));
 				resolve(ok);
 			};
 			list.onSelect = (i) => done(i.value === "yes");
@@ -1591,7 +1592,10 @@ export async function runTui(
 				return true;
 			}
 			case "bug": {
-				const body = `tim-agent ${version}, node ${process.version}, ${process.platform}/${process.arch}\nmodel ${rt.modelId}, session ${rt.session.id}\n\n${rest || "(describe the problem)"}`;
+				// A public issue: version and platform only (no model, session id or paths), and only
+				// after the user has seen exactly what will be posted.
+				const body = `tim-agent ${version}, node ${process.version}, ${process.platform}/${process.arch}\n\n${rest || "(describe the problem)"}`;
+				if (!(await confirm(`Open a PUBLIC issue on github.com/${REPO} with:\n\n${body}\n\nPost it?`, { no: "No, don't post", yes: "Yes, post it", noted: ["posting", "not posted"] }))) return true;
 				try {
 					const url = execFileSync("gh", ["issue", "create", "-R", REPO, "-t", rest ? rest.slice(0, 80) : `bug report from ${version}`, "-b", body], { encoding: "utf8", timeout: 30_000 }).trim();
 					note(`${gray("issue:")} ${url}`);

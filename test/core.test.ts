@@ -214,3 +214,11 @@ test("model id: pi's litellm/<id> form maps to the LiteLLM alias", async () => {
 	assert.equal(s.id, "main");
 	assert.equal(s.contextWindow, 524_288, "gets models.json metadata, not the 131k default");
 });
+
+test("system prompt names the LiteLLM router only for router aliases, not for direct providers", async () => {
+	const { systemPrompt } = await import("../src/prompt.ts");
+	assert.match(systemPrompt("/tmp", [], [], "v4", "main"), /Model: main \(LiteLLM router\)/);
+	const direct = systemPrompt("/tmp", [], [], "v4", "anthropic/claude-opus-5-5");
+	assert.match(direct, /Model: anthropic\/claude-opus-5-5\n/);
+	assert.doesNotMatch(direct, /LiteLLM/);
+});

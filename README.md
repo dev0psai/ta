@@ -182,7 +182,7 @@ On a terminal, `tim-agent` opens a pi-tui interface; pipes, and `TIM_AGENT_UI=pl
 | `/copy` | copy the last answer (pbcopy / wl-copy / xclip / clip, else OSC 52) |
 | `/export [path]` | save the active branch as HTML (default `./tim-agent-<id>.html`) or the raw `.jsonl` |
 | `/share` | upload the HTML as a secret GitHub gist (needs `gh`) |
-| `/bug [text]` | open a GitHub issue with version info (needs `gh`) |
+| `/bug [text]` | open a public GitHub issue with your text, the version and platform; shows it and asks first (needs `gh`) |
 | `/reload` | re-read rules files (changed ones are added as a system update), skills, templates, plugins, MCP servers |
 | `/mcp [on\|off\|reconnect <name>]` | MCP servers from pi's `mcp.json`: status, turn off/on (saved for tim-agent only), reconnect |
 | `/trust [off]` | load this folder's `.pi/prompts` and `.pi/mcp.json` |
