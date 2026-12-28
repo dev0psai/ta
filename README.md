@@ -160,9 +160,9 @@ On a terminal, `tim-agent` opens a pi-tui interface; pipes, and `TIM_AGENT_UI=pl
 - **Attachments:** `@path` in a message attaches the file: text is inlined, images are sent as images (`@"name with spaces.png"` works). Words like `@someone` that are not files stay as written.
 - **Pictures in the transcript:** shown up to 40 × 15 cells (aspect kept). Change with `"terminal": { "imageWidthCells": 60, "imageHeightCells": 30 }` in settings, or `"showImages": false` for a text marker.
 - **Startup flags (as pi):** `tim-agent [@files...] [messages...]` sends them first; `-c/--continue` reopens this folder's latest session; `-r/--resume` opens the picker; `--fork <id>` copies a session here and continues it; `--no-session` writes nothing; `--tools read,bash` / `--exclude-tools 'web_*'` (pi's syntax: plain names replace the set, `+name`/`-name` adjust it); `--append-system-prompt <text|file>`; `--no-mcp`, `--no-extensions`, `--no-skills`, `--no-context-files`; `--list-models [search]`.
-- **All providers (v0.8.6):** every provider in `~/.pi/agent/models.json` with an API tim-agent speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, env var name or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and pi's `defaultProvider`/`defaultModel` are honoured. `--list-models` shows everything and which providers were skipped.
+- **All providers:** every provider in `~/.pi/agent/models.json` with an API tim-agent speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, env var name or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and pi's `defaultProvider`/`defaultModel` are honoured. `--list-models` shows everything and which providers were skipped.
 - **Machine modes (as pi):** `--mode json "task"` prints the session header and every event as JSON lines, then exits. `--mode rpc` reads commands from stdin and writes `{type:"response"}` records and events to stdout, one JSON object per line (LF only): `prompt` (with `streamingBehavior` steer/followUp while busy), `steer`, `follow_up`, `abort`, `clear_queue`, `new_session`, `get_state`, `get_messages`, `get_entries`, `set_model`, `cycle_model`, `get_available_models`, `set_thinking_level`, `cycle_thinking_level`, `set_steering_mode`, `set_follow_up_mode`, `compact`, `get_session_stats`, `get_last_assistant_text`, `set_session_name`, `get_commands`, `export_html`. Closing stdin finishes the running prompt and exits.
-- **Settings (v0.8.5, `/settings`):** steering and follow-up mode (one at a time or all), per-model thinking level (`modelThinkingLevels`, also read from pi's settings), progress in the terminal tab (OSC 9;4), branch summary on `/tree`.
+- **Settings (`/settings`):** steering and follow-up mode (one at a time or all), per-model thinking level (`modelThinkingLevels`, also read from pi's settings), progress in the terminal tab (OSC 9;4), branch summary on `/tree`.
 - **Commands** (pi's set, plus a few of tim-agent's own). Type `/` to see them all; Tab completes commands and paths.
 
 | Command | What it does |
@@ -186,7 +186,7 @@ On a terminal, `tim-agent` opens a pi-tui interface; pipes, and `TIM_AGENT_UI=pl
 | `/reload` | re-read rules files (changed ones are added as a system update), skills, templates, plugins, MCP servers |
 | `/mcp [on\|off\|reconnect <name>]` | MCP servers from pi's `mcp.json`: status, turn off/on (saved for tim-agent only), reconnect |
 | `/trust [off]` | load this folder's `.pi/prompts` and `.pi/mcp.json` |
-| `/login`, `/logout` | save / remove a LiteLLM key for tim-agent (`~/.config/tim-agent/auth.json`, mode 600; `TIM_AGENT_API_KEY` still wins) |
+| `/login`, `/logout` | sign in to / out of a provider (pi-ai's providers, stored in pi's `auth.json`; `litellm` keeps ta's own key in `~/.config/tim-agent/auth.json`, mode 600) |
 | `/litellm` | models the LiteLLM proxy serves (`/v1/models`) |
 | `/plugins [on\|off <name>]` | pi plugins |
 | `/changelog`, `/version`, `/hotkeys` | release notes, version + update check, keys |
@@ -194,9 +194,9 @@ On a terminal, `tim-agent` opens a pi-tui interface; pipes, and `TIM_AGENT_UI=pl
 | `/skill:<name>` | run a skill |
 | `/quit` | exit |
 
-**pi extensions:** besides tools and commands, plugins get pi's run events (`turn_end` / `agent_before_settle` with context edits and continue, `agent_settled`, `model_select`), model and thinking switching, the model registry, `sendUserMessage`, editor text, key listeners, shortcuts and widgets. So `refusal-fallback.ts` (switch model on a refusal, drop it from context, restore after the run), `voice-input.ts` (Ctrl+Q dictation, `/dictate`, `/voice-*`) and `models-refresh.ts` work as in pi. Turn them on with `/plugins on <name>`.
+**pi extensions:** besides tools and commands, plugins get pi's run events (`turn_end` / `agent_before_settle` with context edits and continue, `agent_settled`, `model_select`), model and thinking switching, the model registry, `sendUserMessage`, editor text, key listeners, shortcuts and widgets. So extensions that switch models on a refusal, add dictation (`voice-input.ts`, shipped in `voice/`) or refresh the model list work as in pi. Turn them on with `/plugins on <name>`.
 
-**Loop guard:** per request, a tool call repeated with identical arguments more than 4 times is blocked (the model is told to change approach), and the run stops at 8 repeats or 200 calls in total. `TIM_AGENT_MAX_REPEATS` / `TIM_AGENT_MAX_TOOL_CALLS` change the limits (0 = off).
+**Loop guard:** a tool call repeated with identical arguments is blocked from its second run (the model is told to change approach), and a call straight after a block stops the run; outputs that keep adding nothing new get a warning and then stop the run; a request stops at 200 tool calls. `TIM_AGENT_MAX_REPEATS`, `TIM_AGENT_MAX_STALE`, `TIM_AGENT_MAX_TOOL_CALLS` change the limits (0 = off).
 
 **Edit tool:** like pi's, one call can carry several disjoint replacements (`edits[]`); the single `old_text`/`new_text` form still works.
 
@@ -214,19 +214,19 @@ Inside a herdr pane (`HERDR_ENV=1`), tim-agent reports to the herdr socket the w
 - **Quit:** `/quit` releases the pane, so herdr won't resume it. Ctrl+C twice keeps the resume entry.
 - `TIM_AGENT_HERDR=0` turns this off.
 
-## pi parity (v0.6)
+## pi parity
 
 - **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`; `transcribe_audio` (pi's `pi-dictate` script). Each is added only when its backend exists on the host. `TIM_AGENT_TOOLS=core` keeps just the four core tools.
 - **Skills:** found where pi finds them: `~/.pi/agent/skills`, `~/.agents/skills`, pi packages, and project `.pi/skills` / `.agents/skills`. They are advertised in the system prompt; `/skill:name args` forces one.
 - **Defaults:** pi's `defaultModel` (litellm provider) and `defaultThinkingLevel` from `settings.json`.
 - **One writer per session:** `<session>.jsonl.lock`. Resuming a session that another live process holds is refused (`TIM_AGENT_FORCE=1` overrides).
-- **herdr:** the session id is also reported as pane metadata tokens (`session`, `session_file`). herdr stores `agent_session` only for its built-in agents; pi-sessiond and the dial read the tokens.
+- **herdr:** the session id is also reported as pane metadata tokens (`session`, `session_file`). herdr stores `agent_session` only for its built-in agents; other tools can read the tokens.
 
 ## Plugins (pi extensions and packages)
 
 tim-agent hosts pi plugins unchanged, using the part of pi's extension API that they rely on: events (`session_start`, `input`, `before_agent_start`, `agent_end`, `session_shutdown`), `registerTool`, `registerCommand`, `sendMessage`, footer status, and select/input/confirm dialogs. pi's package names (`@mariozechner/*`, `@sinclair/typebox`) are mapped to tim-agent's copies.
 
-- **What loads:** `~/.config/tim-agent/plugins.json` → `{"plugins": ["ai-quota-status.ts", "npm:pi-hindsight"]}`. Names resolve against `~/.pi/agent/extensions`; `npm:<pkg>` resolves against pi's package directory. With no file, only `ai-quota-status.ts` loads (if it exists). `TIM_AGENT_PLUGINS` (comma list, `""` = none) overrides the file.
+- **What loads:** `~/.config/tim-agent/plugins.json` → `{"plugins": ["my-extension.ts", "npm:pi-hindsight"]}`. Names resolve against `~/.pi/agent/extensions`; `npm:<pkg>` resolves against pi's package directory. With no file, `ai-quota-status.ts` and `voice-input.ts` load if they exist there. `TIM_AGENT_PLUGINS` (comma list, `""` = none) overrides the file.
 - **`/plugins`:** lists what is available and on; `/plugins on|off <name>` edits the file and takes effect in the next session.
 - **Hindsight is a plugin:** with `npm:pi-hindsight` on, recall, retain, the `hindsight_*` tools, `/hindsight`, footer status and package skills all come from your pi package, including local patches. Recall is stored as a `custom_message`, so pi reads it back the same way. When the plugin is off, a small built-in fallback is used if `~/.hindsight/config` exists; `TIM_AGENT_HINDSIGHT=0` turns that off too.
 - **Packages (as `pi install`):** `tim-agent install npm:<pkg>[@ver]`, `git:<host/path>[@ref]` or a URL, or a local path; `tim-agent remove <source>`; `tim-agent list`. npm and git packages go into `~/.config/tim-agent/packages` (pi's install is not touched) and are enabled in plugins.json as `pkg:<name>`; local paths load in place. Extensions and skills are found as pi finds them (the `pi` manifest in package.json, else `extensions/` and `skills/`).

@@ -1,7 +1,24 @@
 {
   "name": "tim-agent",
   "version": "0.8.73",
-  "description": "Lean coding agent: pi-agent-core + LiteLLM, 4 tools, pi-format sessions, Hindsight, OSC 7501/7577",
+  "description": "Coding agent for the terminal, built on pi's core packages: pi-format sessions, pi extensions, any pi-ai provider, small requests",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "cli",
+    "terminal",
+    "pi",
+    "llm"
+  ],
+  "homepage": "https://github.com/dev0psai/tim-agent",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dev0psai/tim-agent.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dev0psai/tim-agent/issues"
+  },
+  "author": "Tim Bikbaev",
   "private": true,
   "type": "module",
   "license": "MIT",

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   secret-scan:
     # Runners: GitHub's (ubuntu-latest / windows-latest) unless the repo variable SELF_HOSTED is
-    # "true" (the private repo: the fleet's runners). Pull requests ALWAYS run on GitHub's runners,
+    # "true" (a private repo with its own runners). Pull requests ALWAYS run on GitHub's runners,
     # so code from a fork never reaches a self-hosted machine.
     runs-on: ${{ (vars.SELF_HOSTED == 'true' && github.event_name != 'pull_request') && fromJSON('["self-hosted","linux","ci"]') || 'ubuntu-latest' }}
     steps:

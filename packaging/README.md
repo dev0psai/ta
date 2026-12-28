@@ -14,7 +14,7 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 brew install dev0psai/tim-agent/tim-agent
 ```
 
-The source repo is private, so brew cannot download release assets (404 without a token).
+Releases are published from a private repo for now, so brew cannot download its release assets.
 The tap repo is public and holds the tarball itself; the formula's `url` is the tarball's
 `raw.githubusercontent.com` address in the tap.
 

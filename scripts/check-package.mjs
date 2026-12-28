@@ -5,7 +5,7 @@
 // Checks:
 //   1. only the expected files (dist/, voice/, README.md, LICENSE, package.json, npm-shrinkwrap.json);
 //   2. no install-time scripts in package.json (preinstall/install/postinstall/prepare);
-//   3. no private strings: home paths, private IPs, emails, host names of this fleet;
+//   3. no private strings: home paths, private IPs, emails, private names (PRIVATE_WORDS);
 //   4. no comments left in dist/ (tsconfig removeComments: comments named machines and tabs).
 // gitleaks (secret patterns) and npm audit run as separate steps.
 import { readdirSync, readFileSync, statSync } from "node:fs";

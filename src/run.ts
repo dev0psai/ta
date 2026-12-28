@@ -1698,8 +1698,8 @@ export class LoopGuard {
 
 	/**
 	 * Near-repeats: the model keeps running commands that differ a little (a timeout,
-	 * a keyword) but keep returning what it has already seen (qwen-auto searched a
-	 * phone 25 times this way). Counts bash outputs in a row that add nothing new
+	 * a keyword) but keep returning what it has already seen (one model searched for
+	 * the same thing 25 times this way). Counts bash outputs in a row that add nothing new
 	 * (numbers and UUIDs ignored; short outputs like "ok" don't count). After
 	 * maxStale such outputs the model is told once to stop and answer; after twice
 	 * that the run stops. Returns text to append to the tool result, if any.
