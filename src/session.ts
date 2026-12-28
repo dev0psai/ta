@@ -634,7 +634,8 @@ function processInfo(pid: number): { cmd: string; started?: number } | undefined
 		if (process.platform === "win32") {
 			const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
 				`$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $p.CreationDate.ToUniversalTime().ToString('o'); $p.CommandLine }`],
-				{ encoding: "utf8", windowsHide: true, timeout: 8000 }).trim().split(/\r?\n/);
+				// Generous: PowerShell's first CIM query can take over 8 s on a busy machine (CI runners).
+				{ encoding: "utf8", windowsHide: true, timeout: 20_000 }).trim().split(/\r?\n/);
 			if (!out[0]) return undefined;
 			return { started: Date.parse(out[0]) || undefined, cmd: out.slice(1).join(" ") };
 		}
