@@ -6,7 +6,7 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 |---|---|
 | `ta-X.Y.Z.tgz` + `.sha256` | npm installs (`npm i -g ./ta-X.Y.Z.tgz`), `ta update` |
 | `ta-X.Y.Z-setup.exe` | Windows installer (NSIS, `ta.nsi`) |
-| commit + tag to `dev0psai/homebrew-ta` (and the old `dev0psai/homebrew-tim-agent`) | Homebrew tap, Windows installer for winget |
+| formula update in `dev0psai/homebrew-ta` | Homebrew tap (the formula points at this release) |
 
 ## Homebrew (macOS, Linux)
 
@@ -97,7 +97,6 @@ Before making it public:
 
 Releases (since 0.8.83) come from the public dev0psai/ta: `ta update` and the update check read
 it anonymously over HTTPS (no `gh` needed; `gh` is the fallback when GitHub's anonymous API limit
-is reached). The secrets there: `PRIVATE_WORDS`, and one deploy key per tap (`TAP_TA_DEPLOY_KEY`,
-`TAP_DEPLOY_KEY`). The private bikboy/ta (formerly bikboy/tim-agent) made its last release, 0.8.83,
+is reached). The secrets there: `PRIVATE_WORDS`, and the tap's deploy key (`TAP_TA_DEPLOY_KEY`). The private bikboy/ta (formerly bikboy/tim-agent) made its last release, 0.8.83,
 so installs on older code (which read releases there) reach the version that reads dev0psai/ta.
 homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).
