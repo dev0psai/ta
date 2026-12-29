@@ -244,6 +244,7 @@ ta loads extensions written for its extension API unchanged: events (`session_st
 - **`/plugins`:** lists what is available and on; `/plugins on|off <name>` edits the file and takes effect in the next session.
 - **Hindsight is an extension:** with `npm:pi-hindsight` on, recall, retain, the `hindsight_*` tools, `/hindsight`, footer status and package skills all come from that package. Recall is stored as a `custom_message`. When it is off, a small built-in fallback is used if `~/.hindsight/config` exists; `TA_HINDSIGHT=0` turns that off too.
 - **Packages:** `ta install npm:<pkg>[@ver]`, `git:<host/path>[@ref]` or a URL, or a local path; `ta remove <source>`; `ta list`. npm and git packages go into `~/.config/ta/packages` and are enabled in plugins.json as `pkg:<name>`; local paths load in place. A package lists its extensions and skills in the `pi` field of its package.json (the manifest name of this extension format), else in `extensions/` and `skills/`.
+- **Voice:** push-to-talk dictation is a separate package, [dev0psai/voice](https://github.com/dev0psai/voice) (ffmpeg + whisper.cpp, local): `ta install git:github.com/dev0psai/voice`.
 - An extension that needs API ta lacks fails to load. It is skipped and shown as "failed to load" in `/plugins`.
 
 ## Colours
