@@ -212,15 +212,39 @@ export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process
 	return { name: "dark", json: BUILTIN_DARK, source: "builtin" };
 }
 
+/** A theme by name, as listed by listThemes: the built-ins, or a theme file in the data folder. */
+export function themeByName(name: string, agentDir = dataDir(), env: NodeJS.ProcessEnv = process.env): Theme | undefined {
+	if (name === "ta" || name === "tim") return new Theme(BUILTIN_TIM, "ta", "builtin");
+	if (name === "dark") return new Theme(BUILTIN_DARK, "dark", "builtin");
+	const hit = listThemes(agentDir, env).find((t) => t.name === name);
+	if (!hit?.path) return undefined;
+	try {
+		return new Theme(JSON.parse(readFileSync(hit.path, "utf8")) as ThemeJson, name, hit.path);
+	} catch {
+		return undefined;
+	}
+}
+
 export class Theme {
-	readonly name: string;
-	readonly source: string;
+	name = "dark";
+	source = "builtin";
+	json: ThemeJson;
 	private fgs = new Map<string, string>();
 	private bgs = new Map<string, string>();
 
 	constructor(json: ThemeJson, name = "dark", source = "builtin", mode = getTerminalColorMode()) {
+		this.json = json;
+		this.apply(json, name, source, mode);
+	}
+
+	/** Replace the colours in place (ctx.ui.setTheme): components keep this Theme object, so new
+	 *  output uses the new colours; lines already drawn keep theirs until they are redrawn. */
+	apply(json: ThemeJson, name = this.name, source = this.source, mode = getTerminalColorMode()): void {
 		this.name = name;
 		this.source = source;
+		this.json = json;
+		this.fgs.clear();
+		this.bgs.clear();
 		const vars = json.vars ?? {};
 		// Fill tokens missing from older/custom themes with pi 1.9.1 dark values.
 		const colors = { ...BUILTIN_DARK.colors, ...json.colors };

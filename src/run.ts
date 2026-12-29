@@ -288,11 +288,15 @@ export class Runtime {
 				const vm = this.virtualOf(m.provider, m.id);
 				if (vm) {
 					const routed = await this.routeVirtual(vm, c as { messages: AgentMessage[] }, (opt as { reasoning?: string }).reasoning, (opt as { signal?: AbortSignal }).signal);
-					for (const [k, v] of Object.entries(this.providerHooks())) if (o2[k] === undefined) o2[k] = v;
+					const hooksV = this.providerHooks();
+					for (const [k, v] of Object.entries(hooksV)) if (o2[k] === undefined && k !== "beforeProviderHeaders") o2[k] = v;
+					if (hooksV.beforeProviderHeaders) o2.headers = { ...(o2.headers as Record<string, string> | undefined), ...((await (hooksV.beforeProviderHeaders as () => Promise<Record<string, string>>)())) };
 					return routed.registry.streamSimple(routed.model, c, { ...o2, reasoning: routed.thinkingLevel === "off" ? undefined : routed.thinkingLevel } as never);
 				}
 				// The agent passes onPayload/onResponse as undefined; extension hooks fill them.
-				for (const [k, v] of Object.entries(this.providerHooks())) if (o2[k] === undefined) o2[k] = v;
+				const hooks = this.providerHooks();
+				for (const [k, v] of Object.entries(hooks)) if (o2[k] === undefined && k !== "beforeProviderHeaders") o2[k] = v;
+				if (hooks.beforeProviderHeaders) o2.headers = { ...(o2.headers as Record<string, string> | undefined), ...((await (hooks.beforeProviderHeaders as () => Promise<Record<string, string>>)())) };
 				this.warnThinking(m as never);
 				return this.models.streamSimple(m, c, o2 as never);
 			},
@@ -542,6 +546,15 @@ export class Runtime {
 				for (const r of await h.emit("before_provider_request", { payload: cur })) if (r !== undefined) cur = r;
 				return cur === payload ? undefined : cur;
 			};
+		if (h.hasHandlers("before_provider_headers")) {
+			o.beforeProviderHeaders = async () => {
+				const headers: Record<string, string | null> = {};
+				await h.emit("before_provider_headers", { headers });
+				const out: Record<string, string> = {};
+				for (const [k, v] of Object.entries(headers)) if (v !== null && v !== undefined) out[k] = String(v);
+				return out;
+			};
+		}
 		if (h.hasHandlers("after_provider_response"))
 			o.onResponse = async (r: { status: number; headers: Record<string, string> }) => {
 				await h.emit("after_provider_response", { status: r.status, headers: r.headers });
