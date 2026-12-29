@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 # InstallerUrl/InstallerSha256: the release asset in the public tap (tim-agent-X.Y.Z-setup.exe.sha256 there).
 PackageIdentifier: DevOpsAI.TimAgent
-PackageVersion: 0.8.73
+PackageVersion: 0.8.77
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -11,17 +11,17 @@ UpgradeBehavior: install
 InstallerSwitches:
   InstallLocation: /D=<INSTALLPATH>
 AppsAndFeaturesEntries:
-- DisplayName: tim-agent
+- DisplayName: ta (tim-agent)
   Publisher: DevOpsAI
-  DisplayVersion: 0.8.73
+  DisplayVersion: 0.8.77
 InstallationMetadata:
-  DefaultInstallLocation: '%LOCALAPPDATA%\Programs\tim-agent'
+  DefaultInstallLocation: '%LOCALAPPDATA%\Programs\ta'
 Dependencies:
   PackageDependencies:
   - PackageIdentifier: OpenJS.NodeJS.LTS
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/dev0psai/homebrew-tim-agent/releases/download/v0.8.73/tim-agent-0.8.73-setup.exe
-  InstallerSha256: FA8995E1C292CFDCDD6D798C75F138A441EA1293800D7A6B7CAAB60E7F353290
+  InstallerUrl: https://github.com/dev0psai/homebrew-ta/releases/download/v0.8.77/tim-agent-0.8.77-setup.exe
+  InstallerSha256: 3384316AF5C7FC375E0A4C1C6E612A8520093773FDEF6C9A518631BC136D20D6
 ManifestType: installer
 ManifestVersion: 1.28.0

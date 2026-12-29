@@ -77,7 +77,7 @@ import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ago, changelog, copyToClipboard, exportSession, hotkeysText, listSessions, sessionLabel, treeRows } from "./commands.ts";
 import { cwdDirName, SessionStore, unlockSession } from "./session.ts";
-import { brewOf, cleanupKegs, currentPackageDir, relaunchArgs, selfUpdate } from "./selfupdate.ts";
+import { brewOf, cleanupKegs, currentPackageDir, relaunchArgs, retireOldFormula, selfUpdate } from "./selfupdate.ts";
 import { isAction, keybindingsPath, keyText, loadKeybindings } from "./keys.ts";
 import { login as mcpLogin, logout as mcpLogout } from "./mcp-oauth.ts";
 import { defaultProjectTrust, isTrusted, trustDecided, loadUserSettings, removeApiKey, saveApiKey, saveUserSettings, settingsPath, setTrusted } from "./user-settings.ts";
@@ -1213,7 +1213,12 @@ export async function runTui(
 	// Homebrew: the update left the old keg for the tab that ran it; reopened on the new one,
 	// remove old kegs nothing uses any more (later, off the startup path).
 	const brew = brewOf(installDir());
-	if (brew && process.env.TIM_AGENT_UPDATED_FROM) setTimeout(() => cleanupKegs(brew.prefix), 5000).unref();
+	if (brew && process.env.TIM_AGENT_UPDATED_FROM)
+		setTimeout(() => {
+			cleanupKegs(brew.prefix);
+			// The old tim-agent formula, once this was the last tab on it (see retireOldFormula).
+			void retireOldFormula(brew.prefix).catch(() => {});
+		}, 5000).unref();
 	if (process.env.TIM_AGENT_UPDATED_FROM) {
 		note(green(`updated ${process.env.TIM_AGENT_UPDATED_FROM} → ${version}`));
 		delete process.env.TIM_AGENT_UPDATED_FROM;

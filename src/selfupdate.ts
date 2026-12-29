@@ -65,15 +65,26 @@ export function prefixOf(pkgDir: string, platform: string = process.platform): s
 	return platform === "win32" ? parts.slice(0, n - 2).join(sep) : undefined;
 }
 
-/** The public Homebrew tap (repo dev0psai/homebrew-tim-agent): `brew install dev0psai/tim-agent/tim-agent`. */
-export const BREW_TAP = "dev0psai/tim-agent";
-/** Earlier taps: an install from one of these moves to BREW_TAP on the next update. */
-export const OLD_BREW_TAPS = ["bikboy/tim-agent"];
+/** The public Homebrew tap (repo dev0psai/homebrew-ta) and formula: `brew install dev0psai/ta/ta`. */
+export const BREW_TAP = "dev0psai/ta";
+export const BREW_FORMULA = "ta";
+/** The formula's name before the rename; an install of it moves to BREW_FORMULA on the next update. */
+export const OLD_FORMULA = "tim-agent";
+/** Taps of the old formula, untapped once nothing from them is installed. */
+export const OLD_BREW_TAPS = ["dev0psai/tim-agent", "bikboy/tim-agent"];
+
+/** <prefix>/opt/<formula> of the installed formula: ta, else the old tim-agent; undefined when neither. */
+export function optDir(prefix: string): string | undefined {
+	for (const f of [BREW_FORMULA, OLD_FORMULA]) if (existsSync(join(prefix, "opt", f))) return join(prefix, "opt", f);
+	return undefined;
+}
 
 /** The tap the current Homebrew keg was installed from (its INSTALL_RECEIPT.json), if known. */
 export function kegTap(prefix: string): string | undefined {
 	try {
-		const r = JSON.parse(readFileSync(join(prefix, "opt", "tim-agent", "INSTALL_RECEIPT.json"), "utf8")) as { source?: { tap?: string } };
+		const opt = optDir(prefix);
+		if (!opt) return undefined;
+		const r = JSON.parse(readFileSync(join(opt, "INSTALL_RECEIPT.json"), "utf8")) as { source?: { tap?: string } };
 		return r.source?.tap;
 	} catch {
 		return undefined;
@@ -81,21 +92,23 @@ export function kegTap(prefix: string): string | undefined {
 }
 
 /**
- * Homebrew install (the dev0psai/tim-agent tap): a package dir or file inside
- * <prefix>/Cellar/tim-agent/<version>/…, giving the brew prefix and the versioned keg.
+ * Homebrew install: a package dir or file inside <prefix>/Cellar/<ta|tim-agent>/<version>/…, giving
+ * the brew prefix, the versioned keg and the formula it belongs to.
  */
-export function brewOf(path: string): { prefix: string; keg: string } | undefined {
-	const m = path.match(/^(.*?)[\\/]Cellar[\\/]tim-agent[\\/]([^\\/]+)(?:[\\/]|$)/);
-	return m ? { prefix: m[1], keg: join(m[1], "Cellar", "tim-agent", m[2]) } : undefined;
+export function brewOf(path: string): { prefix: string; keg: string; formula: string } | undefined {
+	const m = path.match(/^(.*?)[\\/]Cellar[\\/](ta|tim-agent)[\\/]([^\\/]+)(?:[\\/]|$)/);
+	return m ? { prefix: m[1], keg: join(m[1], "Cellar", m[2], m[3]), formula: m[2] } : undefined;
 }
 
 /**
  * The package dir a tab started now would run. npm updates in place, so that is the dir
- * itself; Homebrew installs each version into its own keg, and the opt link follows upgrades.
+ * itself; Homebrew installs each version into its own keg, and the opt link follows upgrades
+ * (opt/ta once the install moved to the new formula, else opt/tim-agent).
  */
 export function currentPackageDir(pkgDir: string): string {
 	const b = brewOf(pkgDir);
-	return b ? join(b.prefix, "opt", "tim-agent", "libexec", "node_modules", "tim-agent") : pkgDir;
+	if (!b) return pkgDir;
+	return join(optDir(b.prefix) ?? join(b.prefix, "opt", b.formula), "libexec", "node_modules", "tim-agent");
 }
 
 /**
@@ -107,27 +120,20 @@ export function currentPackageDir(pkgDir: string): string {
  */
 export function cleanupKegs(prefix: string, ps?: string, ignorePid?: number): string[] {
 	if (process.platform === "win32") return [];
-	const cellar = join(prefix, "Cellar", "tim-agent");
+	// The current formula's old kegs. The old formula (tim-agent, after the move to ta) is retired
+	// as a whole by retireOldFormula, through brew, so its records go too.
+	const formula = existsSync(join(prefix, "opt", BREW_FORMULA)) ? BREW_FORMULA : OLD_FORMULA;
+	const cellar = join(prefix, "Cellar", formula);
 	let current: string;
 	let versions: string[];
 	try {
-		current = realpathSync(join(prefix, "opt", "tim-agent"));
+		current = realpathSync(join(prefix, "opt", formula));
 		versions = readdirSync(cellar);
 	} catch {
 		return [];
 	}
-	if (ps === undefined) {
-		try {
-			// pid + command; the caller's own process is dropped when it asks (the shell command
-			// `tim-agent update` runs from the old keg but loads nothing more after the upgrade).
-			ps = execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 16 << 20, timeout: 10_000 })
-				.split("\n")
-				.filter((l) => ignorePid === undefined || Number.parseInt(l.trim(), 10) !== ignorePid)
-				.join("\n");
-		} catch {
-			return []; // cannot tell what is in use: remove nothing
-		}
-	}
+	if (ps === undefined) ps = processList(ignorePid);
+	if (ps === undefined) return []; // cannot tell what is in use: remove nothing
 	const removed: string[] = [];
 	for (const v of versions) {
 		const keg = join(cellar, v);
@@ -138,6 +144,42 @@ export function cleanupKegs(prefix: string, ps?: string, ignorePid?: number): st
 		} catch {}
 	}
 	return removed;
+}
+
+/**
+ * Command lines of every process (pid + command), without the caller's own when it asks: the
+ * shell command `ta update` runs from the old keg but loads nothing more after the upgrade.
+ * Undefined when ps fails.
+ */
+function processList(ignorePid?: number): string | undefined {
+	try {
+		return execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 16 << 20, timeout: 10_000 })
+			.split("\n")
+			.filter((l) => ignorePid === undefined || Number.parseInt(l.trim(), 10) !== ignorePid)
+			.join("\n");
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * After the move to the ta formula: uninstall the old tim-agent formula once no process runs from
+ * its kegs (running tabs keep it until they restart; the next update or relaunch tries again), then
+ * untap the old taps. Never touches the ta formula's links: `brew link --overwrite ta` made bin/ta
+ * and bin/tim-agent ta's, and uninstalling tim-agent leaves them. Returns what it did ("" = nothing).
+ */
+export async function retireOldFormula(prefix: string, o: { ps?: string; ignorePid?: number; brew?: (args: string[]) => Promise<string> } = {}): Promise<string> {
+	if (process.platform === "win32") return "";
+	if (!existsSync(join(prefix, "opt", BREW_FORMULA)) || !existsSync(join(prefix, "Cellar", OLD_FORMULA))) return "";
+	const ps = o.ps ?? processList(o.ignorePid);
+	if (ps === undefined) return "";
+	if (ps.includes(`${join(prefix, "Cellar", OLD_FORMULA)}/`)) return "kept";
+	const benv = { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_ENV_HINTS: "1" };
+	const brew = o.brew ?? ((args: string[]) => run(join(prefix, "bin", "brew"), args, { env: benv }));
+	await brew(["uninstall", "--force", "--ignore-dependencies", OLD_FORMULA]);
+	const taps = (await brew(["tap"]).catch(() => "")).split("\n").map((t) => t.trim());
+	for (const t of OLD_BREW_TAPS) if (taps.includes(t)) await brew(["untap", t]).catch(() => {});
+	return "removed";
 }
 
 /**
@@ -210,6 +252,27 @@ export function moveAsideForUpdate(prefix: string, platform: string = process.pl
 	return aside;
 }
 
+/**
+ * Installs that are not on `to`: npm prefixes whose package has another version, and Homebrew
+ * prefixes still on the old tim-agent formula or on another version of ta. Unknown = behind.
+ */
+export function installsBehind(found: { npm: string[]; brew: string[] }, to: string, platform: string = process.platform): string[] {
+	const behind: string[] = [];
+	const version = (pkgJson: string) => {
+		try {
+			return (JSON.parse(readFileSync(pkgJson, "utf8")) as { version?: string }).version;
+		} catch {
+			return undefined;
+		}
+	};
+	for (const p of found.npm) if (version(join(packageDir(p, platform), "package.json")) !== to) behind.push(p);
+	for (const p of found.brew) {
+		const ta = join(p, "opt", BREW_FORMULA, "libexec", "node_modules", "tim-agent", "package.json");
+		if (!existsSync(ta) || version(ta) !== to || existsSync(join(p, "Cellar", OLD_FORMULA))) behind.push(`${p} (brew)`);
+	}
+	return behind;
+}
+
 /** Global npm installs to update: the running one first, then every other tim-agent on PATH. */
 export function installs(env: NodeJS.ProcessEnv = process.env, running: string = runningInstall()): string[] {
 	return allInstalls(env, running).npm;
@@ -229,11 +292,12 @@ export function allInstalls(env: NodeJS.ProcessEnv = process.env, running: strin
 		if (p && !npm.includes(p)) npm.push(p);
 	};
 	add(running);
-	// A prefix that also has a Homebrew keg (opt/tim-agent) is a brew install even when its bin/ta
-	// points at an npm copy: a tab on pre-0.8.66 code ran /update with npm and took the links back.
+	// A prefix that also has a Homebrew keg (opt/ta or opt/tim-agent) is a brew install even when its
+	// bin/ta points at an npm copy: a tab on pre-0.8.66 code ran /update with npm and took the links back.
 	const withKeg = (p: string) => {
 		try {
-			if (brewOf(realpathSync(join(p, "opt", "tim-agent"))) && !brew.includes(p)) brew.push(p);
+			const opt = optDir(p);
+			if (opt && brewOf(realpathSync(opt)) && !brew.includes(p)) brew.push(p);
 		} catch {}
 	};
 	for (const d of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
@@ -302,13 +366,19 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 	const tag = await latestRelease(env, undefined, undefined, true);
 	if (!tag) throw new Error("could not find the latest release (needs gh logged in with access to the repo)");
 	const to = tag.replace(/^v/, "");
-	if (to === current && !o.force) return undefined;
 	const found = allInstalls(env);
+	// Up to date only when every install on this machine is: the copy running can be current while
+	// another one is behind (the second of two installs, or a Homebrew install still on the old
+	// tim-agent formula). Those are updated, the current ones are left alone.
+	if (to === current && !o.force && installsBehind(found, to).length === 0) return undefined;
 	const result: UpdateResult = { from: current, to, installed: [], failed: {} };
 	// Homebrew: the tap holds each release; upgrade through brew (never npm into its keg).
 	// brew's own cleanup is off (it would delete the keg running tabs load from); old kegs no
 	// process uses are removed by cleanupKegs, here and after a tab reopens on the new keg.
+	// Without --force only installs that are behind are touched (see installsBehind).
+	const behind = new Set(o.force ? [...found.npm, ...found.brew.map((p) => `${p} (brew)`)] : installsBehind(found, to));
 	for (const prefix of found.brew) {
+		if (!behind.has(`${prefix} (brew)`)) continue;
 		log(`brew upgrade in ${prefix}…`);
 		try {
 			const brew = join(prefix, "bin", "brew");
@@ -317,29 +387,33 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			if (!taps.includes(BREW_TAP)) await run(brew, ["tap", BREW_TAP], { env: benv, timeout: 300_000 });
 			const tap = (await run(brew, ["--repository", BREW_TAP], { env: benv })).trim();
 			await run("git", ["-C", tap, "pull", "-q", "--ff-only"]);
-			// Installed from the old tap (bikboy/tim-agent): reinstall from the new one, which moves it.
-			const moving = OLD_BREW_TAPS.includes(kegTap(prefix) ?? "");
-			if (moving) log(`moving the Homebrew install to the ${BREW_TAP} tap…`);
-			await run(brew, [o.force || moving ? "reinstall" : "upgrade", `${BREW_TAP}/tim-agent`], { env: benv, timeout: 900_000 }).catch(async (e: Error) => {
-				// Installed, but `brew link` failed because npm owns bin/ta: linked just below.
+			// Still on the old formula (tim-agent): install ta next to it. Nothing moves under running
+			// tabs (they keep loading from Cellar/tim-agent); the old formula goes once they are gone.
+			const fresh = !existsSync(join(prefix, "opt", BREW_FORMULA));
+			if (fresh) log(`moving the Homebrew install to ${BREW_TAP}/${BREW_FORMULA} (the old tim-agent formula is removed once no tab runs it)…`);
+			const verb = fresh ? "install" : o.force ? "reinstall" : "upgrade";
+			await run(brew, [verb, `${BREW_TAP}/${BREW_FORMULA}`], { env: benv, timeout: 900_000 }).catch(async (e: Error) => {
+				// Installed, but `brew link` failed because the old formula or npm owns bin/ta: linked below.
 				if (!/could not link|Could not symlink/i.test(e.message)) throw e;
 			});
-			// ta / tim-agent belong to Homebrew (an npm install in this prefix may have taken them).
-			await run(brew, ["link", "--overwrite", "tim-agent"], { env: benv });
-			const pkg = JSON.parse(readFileSync(join(prefix, "opt", "tim-agent", "libexec", "node_modules", "tim-agent", "package.json"), "utf8")) as { version: string };
+			// ta / tim-agent belong to the ta formula (the old formula or an npm install may have them).
+			await run(brew, ["link", "--overwrite", BREW_FORMULA], { env: benv });
+			const pkg = JSON.parse(readFileSync(join(prefix, "opt", BREW_FORMULA, "libexec", "node_modules", "tim-agent", "package.json"), "utf8")) as { version: string };
 			if (pkg.version !== to) throw new Error(`brew installed ${pkg.version} (the tap may not have ${to} yet)`);
 			result.installed.push(`${prefix} (brew)`);
-			if (moving) for (const old of OLD_BREW_TAPS) if (taps.includes(old)) await run(brew, ["untap", old], { env: benv }).catch(() => {});
 			const gone = cleanupKegs(prefix, undefined, o.exiting ? process.pid : undefined);
 			if (gone.length) log(`removed old Homebrew versions: ${gone.join(", ")}`);
+			const retired = await retireOldFormula(prefix, { ignorePid: o.exiting ? process.pid : undefined }).catch((e: Error) => `failed: ${e.message}`);
+			if (retired === "removed") log("removed the old tim-agent formula");
+			else if (retired === "kept") log("the old tim-agent formula stays until the tabs running it restart (the next update removes it)");
+			else if (retired.startsWith("failed")) log(`old tim-agent formula: ${retired}`);
 		} catch (e) {
 			result.failed[`${prefix} (brew)`] = (e as Error).message;
 		}
 	}
-	if (!found.npm.length) {
-		if (!found.brew.length) throw new Error("no npm or Homebrew install of tim-agent found (running from a checkout?)");
-		return result;
-	}
+	if (!found.npm.length && !found.brew.length) throw new Error("no npm or Homebrew install of tim-agent found (running from a checkout?)");
+	const npmBehind = found.npm.filter((p) => behind.has(p));
+	if (!npmBehind.length) return result;
 	const dir = mkdtempSync(join(tmpdir(), "ta-update-"));
 	try {
 		log(`downloading ${tag}…`);
@@ -352,7 +426,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			const got = createHash("sha256").update(readFileSync(tgz)).digest("hex");
 			if (want !== got) throw new Error(`checksum mismatch for tim-agent-${to}.tgz`);
 		} else log("no .sha256 in the release; installing unchecked");
-		for (const prefix of found.npm) {
+		for (const prefix of npmBehind) {
 			log(`installing into ${prefix}…`);
 			const npm = npmFor(prefix);
 			const takenOver = binTakenOver(prefix);

@@ -479,7 +479,7 @@ async function main(argv: string[]): Promise<number> {
 				return 0;
 			}
 			for (const [p, err] of Object.entries(r.failed)) process.stderr.write(red(`${p}: ${err}\n`));
-			if (r.installed.length) process.stdout.write(`tim-agent ${r.from} → ${r.to}: ${r.installed.join(", ")}\n`);
+			if (r.installed.length) process.stdout.write(`ta ${r.from} → ${r.to}: ${r.installed.join(", ")}\n`);
 			return Object.keys(r.failed).length ? 1 : 0;
 		} catch (e) {
 			process.stderr.write(`ta update: ${(e as Error).message}\n`);

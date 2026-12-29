@@ -6,7 +6,7 @@ app layer: no partner promotions, no telemetry. It reads and writes pi's session
 and ta can open each other's sessions.
 
 ```bash
-brew install dev0psai/tim-agent/tim-agent     # macOS / Linux
+brew install dev0psai/ta/ta                   # macOS / Linux
 ta auth login                                 # sign in to a model provider
 ta                                            # start (full-screen UI)
 ```
@@ -58,10 +58,10 @@ forces OSC 7501 status on/off, `TA_PI_DIR` points at another agent directory,
 ## Install
 
 ```bash
-brew install dev0psai/tim-agent/tim-agent     # macOS / Linux (Homebrew tap)
+brew install dev0psai/ta/ta                   # macOS / Linux (Homebrew tap)
 ```
 
-Windows: `tim-agent-X.Y.Z-setup.exe` from https://github.com/dev0psai/homebrew-tim-agent/releases
+Windows: `tim-agent-X.Y.Z-setup.exe` from https://github.com/dev0psai/homebrew-ta/releases
 (needs Node.js 22+ from the official installer); `winget install ta` once the package is
 listed. Updates: `ta update`, or `/update` in a session.
 

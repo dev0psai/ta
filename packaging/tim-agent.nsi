@@ -1,4 +1,4 @@
-; Windows installer for tim-agent (NSIS): for winget and a plain double-click install.
+; Windows installer for ta (formerly tim-agent; NSIS): for winget and a plain double-click install.
 ; Built by .github/workflows/release.yml on a Windows runner:
 ;   makensis /NOCD /DVERSION=0.9.0 /DTGZ=tim-agent-0.9.0.tgz packaging\tim-agent.nsi
 ; from the repo root (/NOCD: the tgz and the .exe are there, not in packaging\).
@@ -13,7 +13,10 @@ Unicode true
 
 Name "ta ${VERSION}"
 OutFile "tim-agent-${VERSION}-setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\tim-agent"
+; New installs: Programs\ta. An install made before the rename (Programs\tim-agent) is updated in
+; place: .onInit takes its folder from the uninstall entry (key name kept: "tim-agent"). Entries
+; before 0.8.76 have no InstallLocation, only UninstallString = <folder>\uninstall.exe.
+InstallDir "$LOCALAPPDATA\Programs\ta"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
@@ -30,6 +33,27 @@ Var NodeExe
 Var PathVar
 !include "FileFunc.nsh"
 ; /PATHVAR=<name> on the command line: edit that user variable instead of Path (CI check).
+Function .onInit
+  ; /D=<dir> on the command line wins (NSIS sets $INSTDIR from it before .onInit).
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/D=" $R1
+  ${IfNot} ${Errors}
+    Return
+  ${EndIf}
+  ReadRegStr $R2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "InstallLocation"
+  ${If} $R2 == ""
+    ReadRegStr $R3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "UninstallString"
+    ${If} $R3 != ""
+      ${GetParent} $R3 $R2
+    ${EndIf}
+  ${EndIf}
+  ${If} $R2 != ""
+  ${AndIf} ${FileExists} "$R2\*.*"
+    StrCpy $INSTDIR $R2
+  ${EndIf}
+FunctionEnd
+
 !macro PATHVAR_FROM_CMDLINE UN
   StrCpy $PathVar "Path"
   ${${UN}GetParameters} $R9
@@ -106,16 +130,21 @@ Section "tim-agent" SEC_MAIN
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "Publisher" "DevOpsAI"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "UninstallString" "$INSTDIR\uninstall.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "NoRepair" 1
   ; Start menu: open ta in Windows Terminal when it is installed, else a console window.
-  CreateDirectory "$SMPROGRAMS\tim-agent"
+  ; Shortcuts from before the rename (folder tim-agent) are replaced by the ta ones.
+  Delete "$SMPROGRAMS\tim-agent\tim-agent.lnk"
+  Delete "$SMPROGRAMS\tim-agent\Uninstall tim-agent.lnk"
+  RMDir "$SMPROGRAMS\tim-agent"
+  CreateDirectory "$SMPROGRAMS\ta"
   ${If} ${FileExists} "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe"
-    CreateShortcut "$SMPROGRAMS\tim-agent\tim-agent.lnk" "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe" "--window new --title tim-agent -- ta"
+    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe" "--window new --title ta -- ta"
   ${Else}
-    CreateShortcut "$SMPROGRAMS\tim-agent\tim-agent.lnk" "$INSTDIR\ta.cmd"
+    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$INSTDIR\ta.cmd"
   ${EndIf}
-  CreateShortcut "$SMPROGRAMS\tim-agent\Uninstall tim-agent.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\ta\Uninstall ta.lnk" "$INSTDIR\uninstall.exe"
 SectionEnd
 
 Section "Uninstall"
@@ -123,6 +152,9 @@ Section "Uninstall"
   ; Only the install dir is removed; an unreadable or empty variable is left alone.
   nsExec::ExecToStack 'powershell -NoProfile -Command "$$v=\"$PathVar\"; $$d=\"$INSTDIR\"; $$p=[Environment]::GetEnvironmentVariable($$v,\"User\"); if ($$p) { $$n=($$p -split \";\" | Where-Object { $$_ -ne $$d }) -join \";\"; if ($$n -ne $$p) { [Environment]::SetEnvironmentVariable($$v, $$n, \"User\") } }"'
   Pop $0
+  Delete "$SMPROGRAMS\ta\ta.lnk"
+  Delete "$SMPROGRAMS\ta\Uninstall ta.lnk"
+  RMDir "$SMPROGRAMS\ta"
   Delete "$SMPROGRAMS\tim-agent\tim-agent.lnk"
   Delete "$SMPROGRAMS\tim-agent\Uninstall tim-agent.lnk"
   RMDir "$SMPROGRAMS\tim-agent"

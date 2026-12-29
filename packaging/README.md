@@ -6,27 +6,32 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 |---|---|
 | `tim-agent-X.Y.Z.tgz` + `.sha256` | npm installs (`npm i -g ./tim-agent-X.Y.Z.tgz`), `tim-agent update` |
 | `tim-agent-X.Y.Z-setup.exe` | Windows installer (NSIS, `tim-agent.nsi`) |
-| commit + tag to `dev0psai/homebrew-tim-agent` | Homebrew tap, Windows installer for winget |
+| commit + tag to `dev0psai/homebrew-ta` (and the old `dev0psai/homebrew-tim-agent`) | Homebrew tap, Windows installer for winget |
 
 ## Homebrew (macOS, Linux)
 
 ```
-brew install dev0psai/tim-agent/tim-agent
+brew install dev0psai/ta/ta
 ```
 
 Releases are published from a private repo for now, so brew cannot download its release assets.
 The tap repo is public and holds the tarball itself; the formula's `url` is the tarball's
 `raw.githubusercontent.com` address in the tap.
 
-- The tap lives in the DevOpsAI org (`dev0psai`), like tsm's (`dev0psai/homebrew-tsm`).
+- The tap is `dev0psai/homebrew-ta`, formula `ta` (renamed from tim-agent in 0.8.76).
 - The publish job's tap step copies the new tarball (+ `.sha256`) and `windows/tim-agent-X.Y.Z-setup.exe`
   into the tap, rewrites the formula's `url` and `sha256` (the version comes from the file name),
   keeps the last 3 versions on main and pushes, then pushes tag `vX.Y.Z`: the tap's own workflow
-  turns it into a GitHub Release with the installer, a permanent URL for winget.
-  It authenticates with the `TAP_DEPLOY_KEY` secret, an SSH deploy key with write access to the
-  tap repo only; without it the step is skipped.
-- An install from the old tap (`bikboy/tim-agent`) is moved on its next update: `tim-agent update`
-  taps `dev0psai/tim-agent`, reinstalls from it and untaps the old one.
+  turns it into a GitHub Release with the installer, a permanent URL for winget. Each tap has its
+  own SSH deploy key secret (`TAP_TA_DEPLOY_KEY`, `TAP_DEPLOY_KEY` for the old one) with write
+  access to that tap repo only; a missing key skips that tap.
+- The old tap `dev0psai/homebrew-tim-agent` (formula `tim-agent`) still gets every release for a
+  while, so installs on code from before the rename reach a version that moves them.
+- Moving an install (ta update / `/update`, 0.8.76+): the `ta` formula is installed next to the
+  `tim-agent` one and `brew link --overwrite ta` hands it `ta` and `tim-agent`; nothing moves under
+  running tabs. The `tim-agent` formula is uninstalled (and its taps untapped) once no process
+  runs from `Cellar/tim-agent`: on that update, or by a later update or relaunch. The tarball keeps
+  the npm package name `tim-agent` (file names `tim-agent-X.Y.Z.tgz`).
 - The tarball is the npm package: `dist/` (built without comments), `voice/`, README, LICENSE,
   package.json and `npm-shrinkwrap.json` (no source, no notes, no secrets).
 - The formula (in the tap, not here) installs it with Homebrew's node:
@@ -59,7 +64,8 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
 ## Windows installer
 
 `tim-agent.nsi`, built and tested in the release's `installer` job: per-user install into
-`%LOCALAPPDATA%\Programs\tim-agent`, needs Node.js 22+ (official MSI location), runs
+`%LOCALAPPDATA%\Programs\ta` (an install made before the rename is updated in its old folder, found
+from the uninstall entry), needs Node.js 22+ (official MSI location), runs
 `npm install --global --prefix` there, adds the dir to the user PATH (edited in PowerShell:
 NSIS strings stop at 1024 chars), writes an uninstaller and an Apps & Features entry.
 Silent: `/S`; `/PATHVAR=<name>` (CI only) edits a scratch variable instead of PATH.

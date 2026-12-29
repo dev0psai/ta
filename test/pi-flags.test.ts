@@ -338,9 +338,11 @@ test("self-update knows Homebrew installs: keg paths, current keg via opt/, PATH
 	const { tmpdir } = await import("node:os");
 	const mkdtempSync = (p: string) => realpathSync(mk(p)); // macOS: /var is /private/var
 	if (process.platform === "win32") return; // Homebrew paths are Unix paths
-	assert.deepEqual(brewOf("/opt/homebrew/Cellar/tim-agent/0.8.65/libexec/node_modules/tim-agent"), { prefix: "/opt/homebrew", keg: "/opt/homebrew/Cellar/tim-agent/0.8.65" });
+	assert.deepEqual(brewOf("/opt/homebrew/Cellar/tim-agent/0.8.65/libexec/node_modules/tim-agent"), { prefix: "/opt/homebrew", keg: "/opt/homebrew/Cellar/tim-agent/0.8.65", formula: "tim-agent" });
+	assert.deepEqual(brewOf("/opt/homebrew/Cellar/ta/0.8.76/libexec/node_modules/tim-agent"), { prefix: "/opt/homebrew", keg: "/opt/homebrew/Cellar/ta/0.8.76", formula: "ta" });
 	assert.equal(brewOf("/opt/homebrew/lib/node_modules/tim-agent"), undefined, "npm in the brew prefix is not a keg");
-	assert.equal(currentPackageDir("/opt/homebrew/Cellar/tim-agent/0.8.65/libexec/node_modules/tim-agent"), "/opt/homebrew/opt/tim-agent/libexec/node_modules/tim-agent");
+	// A prefix that has neither opt link: the keg's own formula (no host state involved).
+	assert.equal(currentPackageDir("/nonexistent-prefix/Cellar/tim-agent/0.8.65/libexec/node_modules/tim-agent"), "/nonexistent-prefix/opt/tim-agent/libexec/node_modules/tim-agent");
 	assert.equal(currentPackageDir("/u/.local/node/lib/node_modules/tim-agent"), "/u/.local/node/lib/node_modules/tim-agent");
 	// A brew prefix whose bin/tim-agent is Homebrew's, plus the old npm copy in the same prefix.
 	const pre = mkdtempSync(join(tmpdir(), "brew-"));
@@ -437,19 +439,66 @@ test("pinDependencies: skipped without a shrinkwrap (older releases); with one i
 	assert.ok(call.startsWith(pkg) || call.includes("pin-"), "runs inside the installed package");
 });
 
-test("Homebrew tap: dev0psai/tim-agent; kegTap reads the install receipt (an install from the old tap gets moved)", async () => {
-	const { BREW_TAP, OLD_BREW_TAPS, kegTap } = await import("../src/selfupdate.ts");
-	assert.equal(BREW_TAP, "dev0psai/tim-agent");
-	assert.deepEqual(OLD_BREW_TAPS, ["bikboy/tim-agent"]);
+test("Homebrew: formula ta in tap dev0psai/ta; the old tim-agent formula is retired only when no process runs from it", async () => {
+	const { BREW_TAP, BREW_FORMULA, OLD_FORMULA, OLD_BREW_TAPS, kegTap, optDir, retireOldFormula, currentPackageDir } = await import("../src/selfupdate.ts");
+	assert.equal(BREW_TAP, "dev0psai/ta");
+	assert.equal(BREW_FORMULA, "ta");
+	assert.equal(OLD_FORMULA, "tim-agent");
+	assert.deepEqual(OLD_BREW_TAPS, ["dev0psai/tim-agent", "bikboy/tim-agent"]);
 	if (process.platform === "win32") return;
-	const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } = await import("node:fs");
+	const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync } = await import("node:fs");
 	const { join } = await import("node:path");
 	const { tmpdir } = await import("node:os");
-	const pre = mkdtempSync(join(tmpdir(), "rcpt-"));
+	const pre = realpathSync(mkdtempSync(join(tmpdir(), "rcpt-")));
 	assert.equal(kegTap(pre), undefined, "no keg");
-	mkdirSync(join(pre, "Cellar", "tim-agent", "0.8.72"), { recursive: true });
+	assert.equal(optDir(pre), undefined);
+	// Old formula only.
+	mkdirSync(join(pre, "Cellar", "tim-agent", "0.8.75"), { recursive: true });
 	mkdirSync(join(pre, "opt"));
-	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.72"), join(pre, "opt", "tim-agent"));
-	writeFileSync(join(pre, "Cellar", "tim-agent", "0.8.72", "INSTALL_RECEIPT.json"), JSON.stringify({ source: { tap: "bikboy/tim-agent" } }));
-	assert.equal(kegTap(pre), "bikboy/tim-agent");
+	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.75"), join(pre, "opt", "tim-agent"));
+	writeFileSync(join(pre, "Cellar", "tim-agent", "0.8.75", "INSTALL_RECEIPT.json"), JSON.stringify({ source: { tap: "dev0psai/tim-agent" } }));
+	assert.equal(kegTap(pre), "dev0psai/tim-agent");
+	assert.equal(currentPackageDir(join(pre, "Cellar", "tim-agent", "0.8.75", "libexec", "node_modules", "tim-agent")), join(pre, "opt", "tim-agent", "libexec", "node_modules", "tim-agent"));
+	const calls: string[][] = [];
+	const brew = async (a: string[]) => (calls.push(a), a[0] === "tap" ? "dev0psai/tim-agent\ndev0psai/ta\n" : "");
+	assert.equal(await retireOldFormula(pre, { ps: "", brew }), "", "no ta formula yet: nothing retired");
+	// ta installed next to it.
+	mkdirSync(join(pre, "Cellar", "ta", "0.8.76"), { recursive: true });
+	symlinkSync(join("..", "Cellar", "ta", "0.8.76"), join(pre, "opt", "ta"));
+	assert.equal(optDir(pre), join(pre, "opt", "ta"), "ta wins");
+	assert.equal(currentPackageDir(join(pre, "Cellar", "tim-agent", "0.8.75", "libexec", "node_modules", "tim-agent")), join(pre, "opt", "ta", "libexec", "node_modules", "tim-agent"), "an old tab relaunches on the ta keg");
+	const tab = `node --max-semi-space-size=1 ${join(pre, "Cellar", "tim-agent", "0.8.75")}/libexec/node_modules/tim-agent/dist/cli.js --session x`;
+	assert.equal(await retireOldFormula(pre, { ps: tab, brew }), "kept", "a tab still runs the old formula");
+	assert.deepEqual(calls, []);
+	assert.equal(await retireOldFormula(pre, { ps: "/bin/zsh", brew }), "removed");
+	assert.deepEqual(calls, [["uninstall", "--force", "--ignore-dependencies", "tim-agent"], ["tap"], ["untap", "dev0psai/tim-agent"]]);
+});
+
+test("update is needed while any install is behind: an npm copy on another version, or Homebrew still on the old tim-agent formula", async () => {
+	if (process.platform === "win32") return;
+	const { installsBehind } = await import("../src/selfupdate.ts");
+	const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync } = await import("node:fs");
+	const { join } = await import("node:path");
+	const { tmpdir } = await import("node:os");
+	const pkg = (dir: string, v: string) => (mkdirSync(dir, { recursive: true }), writeFileSync(join(dir, "package.json"), JSON.stringify({ version: v })));
+	const npmA = realpathSync(mkdtempSync(join(tmpdir(), "npmA-")));
+	const npmB = realpathSync(mkdtempSync(join(tmpdir(), "npmB-")));
+	pkg(join(npmA, "lib", "node_modules", "tim-agent"), "0.8.77");
+	pkg(join(npmB, "lib", "node_modules", "tim-agent"), "0.8.76");
+	assert.deepEqual(installsBehind({ npm: [npmA, npmB], brew: [] }, "0.8.77"), [npmB], "only the old npm copy");
+	// Homebrew: ta current, but the old formula is still installed -> behind (it still has to be moved/retired).
+	const brew = realpathSync(mkdtempSync(join(tmpdir(), "brew-")));
+	pkg(join(brew, "Cellar", "ta", "0.8.77", "libexec", "node_modules", "tim-agent"), "0.8.77");
+	mkdirSync(join(brew, "opt"));
+	symlinkSync(join("..", "Cellar", "ta", "0.8.77"), join(brew, "opt", "ta"));
+	mkdirSync(join(brew, "Cellar", "tim-agent", "0.8.75"), { recursive: true });
+	assert.deepEqual(installsBehind({ npm: [], brew: [brew] }, "0.8.77"), [`${brew} (brew)`]);
+	// Old formula gone: up to date.
+	const { rmSync } = await import("node:fs");
+	rmSync(join(brew, "Cellar", "tim-agent"), { recursive: true });
+	assert.deepEqual(installsBehind({ npm: [npmA], brew: [brew] }, "0.8.77"), []);
+	// Homebrew on the old formula only (no opt/ta): behind.
+	const old = realpathSync(mkdtempSync(join(tmpdir(), "oldbrew-")));
+	pkg(join(old, "Cellar", "tim-agent", "0.8.77", "libexec", "node_modules", "tim-agent"), "0.8.77");
+	assert.deepEqual(installsBehind({ npm: [], brew: [old] }, "0.8.77"), [`${old} (brew)`]);
 });
