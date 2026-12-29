@@ -1,3 +1,5 @@
+<img src="packaging/img/ta-icon.png" width="80" align="right" alt="ta icon">
+
 # ta
 
 `ta` is a coding agent for the terminal. It keeps requests small (four core tools, a short system
