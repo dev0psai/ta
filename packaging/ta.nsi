@@ -24,6 +24,9 @@ InstallDir "$LOCALAPPDATA\Programs\ta"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
+; ta's icon (packaging/ta.ico: 256/48/32/16) for the installer, the uninstaller and Start menu.
+!define MUI_ICON "packaging\ta.ico"
+!define MUI_UNICON "packaging\ta.ico"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !define MUI_ABORTWARNING
@@ -130,8 +133,11 @@ Section "ta" SEC_MAIN
     DetailPrint "could not add $INSTDIR to PATH: $1"
   ${EndIf}
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; The icon next to the program: Start menu shortcuts and Apps & Features point at it.
+  File "/oname=$INSTDIR\ta.ico" "packaging\ta.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayName" "ta (tim-agent)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "DisplayIcon" "$INSTDIR\ta.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "Publisher" "DevOpsAI"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "UninstallString" "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\tim-agent" "InstallLocation" "$INSTDIR"
@@ -144,11 +150,11 @@ Section "ta" SEC_MAIN
   RMDir "$SMPROGRAMS\tim-agent"
   CreateDirectory "$SMPROGRAMS\ta"
   ${If} ${FileExists} "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe"
-    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe" "--window new --title ta -- ta"
+    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$LOCALAPPDATA\Microsoft\WindowsApps\wt.exe" "--window new --title ta -- ta" "$INSTDIR\ta.ico" 0
   ${Else}
-    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$INSTDIR\ta.cmd"
+    CreateShortcut "$SMPROGRAMS\ta\ta.lnk" "$INSTDIR\ta.cmd" "" "$INSTDIR\ta.ico" 0
   ${EndIf}
-  CreateShortcut "$SMPROGRAMS\ta\Uninstall ta.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\ta\Uninstall ta.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\ta.ico" 0
 SectionEnd
 
 Section "Uninstall"
