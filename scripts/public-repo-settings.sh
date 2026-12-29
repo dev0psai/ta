@@ -43,7 +43,10 @@ gh api -X POST "repos/$R/rulesets" --input - <<'JSON'
 JSON
 
 # 4. Secret scanning with push protection, private vulnerability reporting.
-gh api -X PATCH "repos/$R" -F 'security_and_analysis[secret_scanning][status]=enabled' -F 'security_and_analysis[secret_scanning_push_protection][status]=enabled' >/dev/null
+# (JSON body: the -F 'a[b][c]=x' form is accepted but changes nothing here.)
+gh api -X PATCH "repos/$R" --input - >/dev/null <<'JSON'
+{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}
+JSON
 gh api -X PUT "repos/$R/private-vulnerability-reporting" >/dev/null
 
 gh api "repos/$R" -q '.security_and_analysis'
