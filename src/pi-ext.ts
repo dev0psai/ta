@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn as spawnChild } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { getTheme } from "./theme.ts";
+import { getTheme, listThemes } from "./theme.ts";
 import { configDir } from "./user-settings.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
@@ -194,6 +194,15 @@ export interface HostRuntime {
 	setEditorText?(text: string): void;
 	onTerminalInput?(listener: (data: string) => { consume?: boolean } | undefined): () => void;
 	setWidget?(key: string, lines: string[] | undefined): void;
+	/** The UI pieces of pi's ctx.ui that map onto ta's TUI (missing ones throw a clear error). */
+	pasteToEditor?(text: string): void;
+	setTitle?(title: string): void;
+	setWorkingMessage?(message?: string): void;
+	setWorkingVisible?(visible: boolean): void;
+	setHiddenThinkingLabel?(label?: string): void;
+	getToolsExpanded?(): boolean;
+	setToolsExpanded?(expanded: boolean): void;
+	hasPendingMessages?(): boolean;
 	// API pieces ta provides (all optional; missing ones throw a clear error).
 	appendEntry?(customType: string, data?: unknown): void;
 	appendUsage?(r: { kind: string; provider?: string; model?: string; usage: unknown; note?: string }): void;
@@ -231,6 +240,7 @@ export interface HostCtx {
 	cwd: string;
 	hasUI: boolean;
 	isIdle(): boolean;
+	hasPendingMessages(): boolean;
 	reload(): Promise<void>;
 	sessionManager: SessionView;
 	readonly model: { provider: string; id: string } | undefined;
@@ -260,6 +270,14 @@ export interface HostCtx {
 		setEditorText(text: string): void;
 		onTerminalInput(listener: (data: string) => { consume?: boolean } | undefined): () => void;
 		setWidget(key: string, lines: string[] | undefined, opts?: unknown): void;
+		pasteToEditor(text: string): void;
+		setTitle(title: string): void;
+		setWorkingMessage(message?: string): void;
+		setWorkingVisible(visible: boolean): void;
+		setHiddenThinkingLabel(label?: string): void;
+		getToolsExpanded(): boolean;
+		setToolsExpanded(expanded: boolean): void;
+		getAllThemes(): Array<{ name: string; path: string | undefined }>;
 	};
 }
 /** A message a plugin injects for the model (before_agent_start result). */
@@ -376,6 +394,8 @@ export class PiExtensionHost {
 		cwd: string;
 		mode: "tui" | "print";
 		isIdle: () => boolean;
+		/** Messages queued for the agent (steer / follow-up) not yet taken. */
+		hasPendingMessages?: () => boolean;
 		session: SessionView;
 		ui: HostUi;
 		onChange?: () => void;
@@ -394,6 +414,7 @@ export class PiExtensionHost {
 			cwd: o.cwd,
 			hasUI: o.mode === "tui",
 			isIdle: o.isIdle,
+			hasPendingMessages: () => o.hasPendingMessages?.() ?? false,
 			reload: () => this.reload(),
 			sessionManager: o.session,
 			get model() {
@@ -441,6 +462,14 @@ export class PiExtensionHost {
 					return off;
 				},
 				setWidget: (k, lines) => host.rt.setWidget?.(k, lines),
+				pasteToEditor: (t) => need(host.rt.pasteToEditor, "ctx.ui.pasteToEditor")(t),
+				setTitle: (t) => host.rt.setTitle?.(t),
+				setWorkingMessage: (m) => host.rt.setWorkingMessage?.(m),
+				setWorkingVisible: (v) => host.rt.setWorkingVisible?.(v),
+				setHiddenThinkingLabel: (l) => host.rt.setHiddenThinkingLabel?.(l),
+				getToolsExpanded: () => host.rt.getToolsExpanded?.() ?? false,
+				setToolsExpanded: (v) => host.rt.setToolsExpanded?.(v),
+				getAllThemes: () => listThemes(),
 			},
 		};
 	}

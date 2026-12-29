@@ -567,6 +567,12 @@ export async function runTui(
 	const toolBoxes = new Map<string, { box: Text; label: string; args: Record<string, unknown>; start: number; live: string }>();
 	// Finished tool blocks, for Ctrl+O (expand/fold all tool output, app.tools.expand).
 	let expandTools = false;
+	const setToolsExpanded = (v: boolean) => {
+		if (v === expandTools) return;
+		expandTools = v;
+		for (const d of doneTools) drawDone(d);
+		tui.requestRender(true);
+	};
 	const doneTools: Array<{ box: Text; label: string; args: Record<string, unknown>; name: string; output: string; isError: boolean; ms: number }> = [];
 	const drawDone = (d: (typeof doneTools)[number]) => {
 		const width = terminal.columns - 4;
@@ -646,6 +652,10 @@ export async function runTui(
 
 	// Ctrl+T hides the thinking indicator (app.thinking.toggle).
 	let hideThinking = piSettings().hideThinkingBlock === true;
+	// Set by plugins (ctx.ui.setHiddenThinkingLabel / setWorkingMessage / setWorkingVisible).
+	let thinkingLabel: string | undefined;
+	let workingMessage: string | undefined;
+	let workingVisible = true;
 	// While a tool runs: elapsed time and the last output lines, redrawn every second
 	// and on new output, so a long command visibly makes progress (or visibly doesn't).
 	const drawRunning = (tb: { box: Text; label: string; start: number; live: string }) => {
@@ -694,6 +704,8 @@ export async function runTui(
 	let thinkingLine: Text | undefined;
 	let loader: Loader | undefined;
 	const startLoader = (msg: string) => {
+		if (!workingVisible) return;
+		msg = workingMessage ?? msg;
 		if (loader) return loader.setMessage(msg);
 		loader = new Loader(tui, (s) => th.fg("accent", s), (s) => th.fg("muted", s), msg, SPINNER);
 		status.addChild(loader);
@@ -718,7 +730,7 @@ export async function runTui(
 				const d = e.assistantMessageEvent as { type: string; delta?: string };
 				if (d.type === "thinking_delta") {
 					if (!thinkingLine && !hideThinking) {
-						thinkingLine = new Text(th.italic(th.fg("thinkingText", TIM ? "∴ thinking…" : "Thinking...")), PAD, 0);
+						thinkingLine = new Text(th.italic(th.fg("thinkingText", thinkingLabel ?? (TIM ? "∴ thinking…" : "Thinking..."))), PAD, 0);
 						transcript.addChild(thinkingLine);
 					}
 					startLoader("thinking");
@@ -939,6 +951,28 @@ export async function runTui(
 				pluginInput.add(l);
 				return () => pluginInput.delete(l);
 			},
+			pasteToEditor: (t: string) => {
+				// Same path as a terminal paste (bracketed): the editor collapses long pastes.
+				editor.handleInput(`\x1b[200~${t}\x1b[201~`);
+				tui.requestRender();
+			},
+			setTitle: (t: string) => {
+				// OSC 2: window/tab title; control characters removed so a title cannot inject sequences.
+				tui.terminal.write(`\x1b]2;${t.replace(/[\x00-\x1f\x7f]/g, " ")}\x07`);
+			},
+			setWorkingMessage: (m?: string) => {
+				workingMessage = m || undefined;
+				if (loader && workingMessage) loader.setMessage(workingMessage);
+			},
+			setWorkingVisible: (v: boolean) => {
+				workingVisible = v;
+				if (!v && loader) stopLoader();
+			},
+			setHiddenThinkingLabel: (l?: string) => {
+				thinkingLabel = l || undefined;
+			},
+			getToolsExpanded: () => expandTools,
+			setToolsExpanded: (v: boolean) => setToolsExpanded(v),
 			setWidget: (key: string, lines: string[] | undefined) => {
 				const old = widgets.get(key);
 				if (old) widgetBox.removeChild(old);
@@ -2272,10 +2306,8 @@ export async function runTui(
 		}
 		// Ctrl+O: expand or fold all tool output.
 		if (isAction(data, "app.tools.expand")) {
-			expandTools = !expandTools;
-			for (const d of doneTools) drawDone(d);
+			setToolsExpanded(!expandTools);
 			note(gray(expandTools ? "tool output expanded (Ctrl+O folds)" : "tool output folded"));
-			tui.requestRender(true);
 			return { consume: true };
 		}
 		// Ctrl+T: hide or show the thinking indicator.

@@ -155,6 +155,24 @@ function piThemeDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): st
 	return out;
 }
 
+/** Themes a user can pick (ctx.ui.getAllThemes): the built-ins, then theme files, first one of a name wins. */
+export function listThemes(agentDir = dataDir(), env: NodeJS.ProcessEnv = process.env): Array<{ name: string; path: string | undefined }> {
+	const out = new Map<string, string | undefined>([["ta", undefined], ["dark", undefined]]);
+	for (const d of piThemeDirs(agentDir, env)) {
+		let files: string[] = [];
+		try {
+			files = readdirSync(d).filter((f) => f.endsWith(".json"));
+		} catch {
+			continue;
+		}
+		for (const f of files) {
+			const name = f.slice(0, -5);
+			if (!out.has(name)) out.set(name, join(d, f));
+		}
+	}
+	return [...out].map(([name, path]) => ({ name, path }));
+}
+
 /** Pick "dark"/"light" for the auto setting ("dark/light"): COLORFGBG, else dark. */
 function autoName(setting: string, env: NodeJS.ProcessEnv): string {
 	const [dark, light] = setting.split("/");

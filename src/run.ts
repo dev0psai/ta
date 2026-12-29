@@ -1009,6 +1009,7 @@ export class Runtime {
 				cwd: o.cwd,
 				mode: o.mode ?? "print",
 				isIdle: () => !rt?.agent.state.isStreaming,
+				hasPendingMessages: () => rt?.agent.hasQueuedMessages() ?? false,
 				// The session exists only after construction; plugins read it lazily.
 				session: {
 					getSessionId: () => rt?.session.id ?? "",
