@@ -1,0 +1,26 @@
+name: Bug
+description: Something in ta does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ta -m ... \n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: "ta --version, OS, install (brew / npm / winget / installer)"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Output or log (remove keys and private paths)
+      render: text
