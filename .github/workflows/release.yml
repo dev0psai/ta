@@ -139,7 +139,7 @@ jobs:
             if ($after -ne $long) { throw "PATH after uninstall is wrong: $($after.Length) chars (want $($long.Length))" }
             Write-Host "PATH kept whole through install and uninstall ($($long.Length) chars)"
           } finally { [Environment]::SetEnvironmentVariable("TaTestPath", $null, "User") }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: ta-${{ needs.verify.outputs.version }}-setup.exe
