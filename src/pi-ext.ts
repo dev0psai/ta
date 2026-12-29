@@ -55,12 +55,24 @@ function installAliases(): void {
 	if (hooksInstalled) return;
 	hooksInstalled = true;
 	const req = createRequire(import.meta.url);
+	// req.resolve runs through this same hook (registerHooks covers require too): without the
+	// guard every lookup re-entered it, thousands of nested calls per plugin load (~20 MB RSS and
+	// ~200 ms per tab). Resolve each name once, with the hook passing through while it does.
+	const cache = new Map<string, string | undefined>();
+	let inside = false;
 	const resolveOurs = (spec: string): string | undefined => {
+		if (cache.has(spec)) return cache.get(spec);
+		inside = true;
+		let url: string | undefined;
 		try {
-			return pathToFileURL(req.resolve(spec)).href;
+			url = pathToFileURL(req.resolve(spec)).href;
 		} catch {
-			return undefined;
+			url = undefined;
+		} finally {
+			inside = false;
 		}
+		cache.set(spec, url);
+		return url;
 	};
 	const map: Record<string, string> = {
 		"@mariozechner/pi-tui": "@earendil-works/pi-tui",
@@ -70,6 +82,7 @@ function installAliases(): void {
 	};
 	registerHooks({
 		resolve(specifier, context, next) {
+			if (inside) return next(specifier, context);
 			const target = map[specifier] ?? (specifier.startsWith("@earendil-works/") || specifier === "typebox" ? specifier : undefined);
 			// pi-coding-agent itself: plugins import only types from it (stripped),
 			// but a value import gets an empty module rather than a crash.
