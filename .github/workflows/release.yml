@@ -255,55 +255,31 @@ jobs:
             pre=""; case "$TAG" in v0.*) pre="--prerelease";; esac
             gh release create "$TAG" $navargs --title "ta $TAG" --notes-file notes.md $pre
           fi
-      - name: brew taps + Windows installer -> dev0psai/homebrew-ta (and the old dev0psai/homebrew-tim-agent)
-        # The source repo is private, so brew and winget cannot fetch its release assets. A public
-        # tap holds the tarball (the formula points at its raw URL) and the Windows installer; a tag
-        # pushed there becomes a GitHub Release (the tap's own workflow), a permanent URL for winget.
-        # Formula ta in dev0psai/homebrew-ta. The old tap (formula tim-agent) keeps getting releases
-        # for a while, so installs on code from before the rename reach a version that moves them.
-        # One deploy key per tap: write access to that tap repo only.
+      - name: brew tap dev0psai/homebrew-ta -> this release
+        # The tap holds only the formula. It installs the tarball from this repo's release (public),
+        # so each release just points the formula at the new file and its checksum. Deploy key:
+        # write access to the tap repo only.
         env:
           TAP_TA_DEPLOY_KEY: ${{ secrets.TAP_TA_DEPLOY_KEY }}
-          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           set -euo pipefail
+          if [ -z "${TAP_TA_DEPLOY_KEY:-}" ]; then echo "no TAP_TA_DEPLOY_KEY; tap not updated"; exit 0; fi
           v=${{ needs.verify.outputs.version }}
           f=${{ needs.verify.outputs.name }}-$v.tgz
-          setup=ta-$v-setup.exe
           sha=$(cut -d' ' -f1 "$f.sha256")
-          publish() { # <repo> <formula file> <deploy key>
-            local repo=$1 formula=$2 keyval=$3
-            if [ -z "$keyval" ]; then echo "no deploy key for $repo; skipped"; return 0; fi
-            local key="$RUNNER_TEMP/key-${repo//\//-}" tap="$RUNNER_TEMP/tap-${repo//\//-}"
-            printf '%s\n' "$keyval" > "$key"; chmod 600 "$key"
-            export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-            rm -rf "$tap"; git clone -q "git@github.com:$repo.git" "$tap"
-            mkdir -p "$tap/windows"
-            # sha256 files name the file alone (brew, Get-FileHash and sha256sum -c all read that).
-            cp "$f" "$tap/"; echo "$sha  $f" > "$tap/$f.sha256"
-            cp "$setup" "$tap/windows/"; (cd "$tap/windows" && sha256sum "$setup" > "$setup.sha256")
-            sed -i -E \
-              -e "s#^  url \".*\"#  url \"https://raw.githubusercontent.com/$repo/main/$f\"#" \
-              -e "s#^  sha256 \".*\"#  sha256 \"$sha\"#" \
-              "$tap/Formula/$formula"
-            grep -q "main/$f\"" "$tap/Formula/$formula"
-            grep -q "sha256 \"$sha\"" "$tap/Formula/$formula"
-            # main keeps the last 3 versions (older ones stay in the tap's GitHub Releases).
-            (cd "$tap" && for f in ta-*.tgz tim-agent-*.tgz; do [ -f "$f" ] || continue; echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)\.tgz$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
-            # Installers: ta-X.Y.Z-setup.exe (and the older tim-agent-X.Y.Z-setup.exe); keep the 3 newest
-            # versions whatever the name, remove the rest with their .sha256 (when there is one).
-            (cd "$tap/windows" && for f in ta-*-setup.exe tim-agent-*-setup.exe; do [ -f "$f" ] || continue; echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)-setup\.exe$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
-            (
-              cd "$tap"
-              git add -A
-              if git diff --cached --quiet; then echo "$repo already at $v"; else
-                git -c user.name="ta release" -c user.email="actions@github.com" commit -qm "ta $v"
-                git push -q origin HEAD:main
-              fi
-              # The tag makes the tap's workflow publish the release with the installer.
-              git tag -f "v$v" && git push -q -f origin "v$v"
-            )
-            echo "$repo updated to $v"
-          }
-          publish dev0psai/homebrew-ta ta.rb "${TAP_TA_DEPLOY_KEY:-}"
-          publish dev0psai/homebrew-tim-agent tim-agent.rb "${TAP_DEPLOY_KEY:-}"
+          url="https://github.com/${{ github.repository }}/releases/download/$TAG/$f"
+          # The release asset must be there before brew users are pointed at it.
+          curl -sfL -o "$RUNNER_TEMP/check.tgz" "$url"
+          [ "$(sha256sum "$RUNNER_TEMP/check.tgz" | cut -d' ' -f1)" = "$sha" ] || { echo "::error::release asset checksum differs"; exit 1; }
+          key="$RUNNER_TEMP/tap_key"; printf '%s\n' "$TAP_TA_DEPLOY_KEY" > "$key"; chmod 600 "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          tap="$RUNNER_TEMP/tap"; rm -rf "$tap"; git clone -q git@github.com:dev0psai/homebrew-ta.git "$tap"
+          sed -i -E -e "s#^  url \".*\"#  url \"$url\"#" -e "s#^  sha256 \".*\"#  sha256 \"$sha\"#" "$tap/Formula/ta.rb"
+          grep -q "  url \"$url\"" "$tap/Formula/ta.rb"
+          grep -q "sha256 \"$sha\"" "$tap/Formula/ta.rb"
+          cd "$tap"
+          git add -A
+          if git diff --cached --quiet; then echo "tap already at $v"; exit 0; fi
+          git -c user.name="ta release" -c user.email="actions@github.com" commit -qm "ta $v"
+          git push -q origin HEAD:main
+          echo "dev0psai/homebrew-ta updated to $v"

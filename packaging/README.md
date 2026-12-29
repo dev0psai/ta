@@ -14,35 +14,20 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 brew install dev0psai/ta/ta
 ```
 
-Releases are published from a private repo for now, so brew cannot download its release assets.
-The tap repo is public and holds the tarball itself; the formula's `url` is the tarball's
-`raw.githubusercontent.com` address in the tap.
+The tap `dev0psai/homebrew-ta` holds only the formula (Homebrew finds `dev0psai/ta/ta` by the repo
+name `homebrew-ta`). The formula installs the release tarball from this repo's releases with
+Homebrew's node: `npm install` into `libexec`, then `npm ci` in the package (pinned dependencies),
+plus `ta` / `tim-agent` launchers that run node with `--max-semi-space-size=1`.
 
-- The tap is `dev0psai/homebrew-ta`, formula `ta` (renamed from tim-agent in 0.8.76).
-- The publish job's tap step copies the new tarball (+ `.sha256`) and `windows/ta-X.Y.Z-setup.exe`
-  into the tap, rewrites the formula's `url` and `sha256` (the version comes from the file name),
-  keeps the last 3 versions on main and pushes, then pushes tag `vX.Y.Z`: the tap's own workflow
-  turns it into a GitHub Release with the installer, a permanent URL for winget. Each tap has its
-  own SSH deploy key secret (`TAP_TA_DEPLOY_KEY`, `TAP_DEPLOY_KEY` for the old one) with write
-  access to that tap repo only; a missing key skips that tap.
-- The old tap `dev0psai/homebrew-tim-agent` (formula `tim-agent`) still gets every release for a
-  while, so installs on code from before the rename reach a version that moves them.
-- Moving an install (ta update / `/update`, 0.8.76+): the `ta` formula is installed next to the
-  `tim-agent` one and `brew link --overwrite ta` hands it `ta` and `tim-agent`; nothing moves under
-  running tabs. The `tim-agent` formula is uninstalled (and its taps untapped) once no process
-  runs from `Cellar/tim-agent`: on that update, or by a later update or relaunch. The tarball keeps
-  the npm package name `ta` (file names `ta-X.Y.Z.tgz`; `tim-agent-X.Y.Z.tgz` up to 0.8.80).
-- The tarball is the npm package: `dist/` (built without comments), README, LICENSE,
-  package.json and `npm-shrinkwrap.json` (no source, no notes, no secrets).
-- The formula (in the tap, not here) installs it with Homebrew's node:
-  `npm install --install-links <unpacked dir>` into `libexec`, plus `ta` / `tim-agent`
-  launchers that run node with `--max-semi-space-size=1`.
-- `tim-agent update` and `/update` notice a brew install (a path under `Cellar/tim-agent/`):
-  they pull the tap and `brew upgrade` with brew's cleanup off (it would delete the keg running
-  tabs load from), reopen the session from `opt/tim-agent` (the current keg), and remove old kegs
-  no process runs from (after the upgrade, and again when a tab reopens on the new version). An npm copy left in the same
-  prefix is still updated, with its `bin` links put back to Homebrew's afterwards.
-- Formula changes go straight to the tap repo; the release step only rewrites `url`/`sha256`.
+- The release job's tap step checks the release asset's checksum, points the formula's `url` and
+  `sha256` at it and pushes, with the `TAP_TA_DEPLOY_KEY` secret (a deploy key that can write to the
+  tap repo only).
+- `ta update` and `/update` notice a brew install (a path under `Cellar/ta/` or the older
+  `Cellar/tim-agent/`) and `brew upgrade` (cleanup off, so tabs running older kegs keep working),
+  reopen the session from the current keg, and remove old kegs no process runs from. An install of
+  the old `tim-agent` formula gets `ta` next to it; the old formula goes once no tab runs it.
+- The old tap `dev0psai/homebrew-tim-agent` is archived (its formula stays at 0.8.83, which moves an
+  install to the new tap).
 
 ## Supply chain
 
