@@ -1,4 +1,4 @@
-// pi config: choose which extensions (plugins) load. tim-agent keeps the list in plugins.json.
+// ta config: choose which extensions (plugins) load. The list is kept in plugins.json.
 
 import { agentDir } from "./config.ts";
 import { availablePlugins, pluginSpecs, savePluginSpecs } from "./pi-ext.ts";

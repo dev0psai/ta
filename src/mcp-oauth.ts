@@ -6,7 +6,7 @@
 //   4. authorization code + PKCE S256 + resource (RFC 8707), redirect to
 //      http://127.0.0.1:<port>/callback caught by a one-shot local server;
 //      over SSH the redirected URL can be pasted instead
-//   5. tokens kept in ~/.config/tim-agent/mcp-auth.json (0600), refreshed when
+//   5. tokens kept in ~/.config/ta/mcp-auth.json (0600), refreshed when
 //      they expire or the server rejects them. ta's own file, never the data folder's.
 // Only for HTTP servers without an Authorization header.
 

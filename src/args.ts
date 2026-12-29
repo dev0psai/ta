@@ -1,6 +1,6 @@
 // Argument parsing and static text. Pure: imported by cli.ts and by tests.
 
-export const HELP = `ta (tim-agent) - a coding agent for the terminal
+export const HELP = `ta - a coding agent for the terminal
 
 Usage:
   ta [@files...] [messages...]   interactive session in this directory (messages are sent first)
@@ -289,7 +289,7 @@ export function parseArgs(argv: string[]): Args {
 				a.name = value();
 				break;
 			case "-t": {
-				// pi: -t is --tools; tim-agent used it for thinking. A level name keeps the old meaning.
+				// -t is --tools; older ta versions used it for thinking. A level name keeps the old meaning.
 				const v = value();
 				if (THINKING.includes(v)) a.thinking = v;
 				else a.tools = v;

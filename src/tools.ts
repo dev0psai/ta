@@ -92,7 +92,7 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], de
 
 /**
  * Environment for bash tool commands. The pane belongs to this agent, so a
- * program started by a tool call (another tim-agent, pi, a test harness) must
+ * program started by a tool call (another ta, another agent, a test harness) must
  * not report into it: without the pane id it cannot replace this pane's
  * session token or status. HERDR_TOOL_PANE_ID keeps it for scripts that need it.
  */

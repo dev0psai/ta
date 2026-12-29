@@ -1,4 +1,4 @@
-// Terminal protocols, so herdr, Rex and herdr-core see tim-agent like pi.
+// Terminal protocols (OSC 7501 status, OSC 7577 resume) for herdr, Rex and herdr-core.
 //
 // OSC 7501 (program status): working / blocked / done / error / idle.
 //   Sent only when the terminal answered the support query, or when

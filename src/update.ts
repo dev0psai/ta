@@ -1,10 +1,10 @@
-// Startup check for a newer tim-agent release.
+// Startup check for a newer ta release.
 //
 // The repo is private, so the public API answers 404. Order: `gh api` (uses the
 // host's gh login), then GH_TOKEN / GITHUB_TOKEN over https, then an anonymous
 // request (works if the repo is ever public). Any failure is silent.
 // The answer (also a failed lookup) is cached for 1 hour in
-// ~/.cache/tim-agent/update.json, shared by all tabs on the host, so 30 tabs
+// ~/.cache/ta/update.json, shared by all tabs on the host, so 30 tabs
 // cost at most one GitHub call an hour. TIM_AGENT_UPDATE_CHECK=0 turns it off.
 //
 // The TUI checks at start and then hourly while running; it announces each new
@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadUserSettings } from "./user-settings.ts";
 
-export const REPO = "bikboy/tim-agent";
+export const REPO = "bikboy/ta";
 export const TTL_MS = 3600_000;
 const TIMEOUT_MS = 5000;
 
@@ -34,7 +34,7 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /**
- * The package tim-agent currently runs from (the one file all tabs share), or undefined when not
+ * The package ta currently runs from (the one file all tabs share), or undefined when not
  * an npm install. `/update` installs into every prefix, but a tab started from another prefix
  * keeps running ITS copy; the notice then names it instead of claiming an update is pending.
  */

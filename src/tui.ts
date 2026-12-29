@@ -168,7 +168,7 @@ export function shortId(id: string): string {
 	return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
-/** Where this tim-agent runs from (the package dir), to tell installs apart. */
+/** Where this ta runs from (the package dir), to tell installs apart. */
 /**
  * The package dir this ta runs from. fileURLToPath, not URL.pathname: on Windows the
  * pathname is "/C:/Users/…", so /update's relaunch ran node on a file that does not

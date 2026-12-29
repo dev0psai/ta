@@ -1,4 +1,4 @@
-// `tim-agent install | remove | list`: pi packages for tim-agent, kept in
+// `ta install | remove | list`: extension packages for ta, kept in
 // ta's own folder (~/.config/ta/packages) so another tool's install is
 // never touched. Sources as pi: npm:<name>[@ver], git:<host/path>[@ref] or an
 // https URL, or a local path. Installing also enables the package in
@@ -25,7 +25,7 @@ function sh(cmd: string, args: string[], cwd?: string): string {
 	return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300_000 });
 }
 
-/** The plugin spec tim-agent loads for an installed package. */
+/** The plugin spec ta loads for an installed package. */
 export function specFor(source: string, env: NodeJS.ProcessEnv = process.env): string {
 	if (source.startsWith("npm:")) return `pkg:${packageName(source)}`;
 	if (/^(git:|https?:\/\/)/.test(source)) return `pkg:${packageName(source)}`;
@@ -36,7 +36,7 @@ export function install(source: string, env: NodeJS.ProcessEnv = process.env, np
 	const dir = packagesDir(env);
 	mkdirSync(dir, { recursive: true });
 	if (source.startsWith("npm:")) {
-		if (!existsSync(join(dir, "package.json"))) writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "tim-agent-packages", private: true }, null, 2)}\n`);
+		if (!existsSync(join(dir, "package.json"))) writeFileSync(join(dir, "package.json"), `${JSON.stringify({ name: "ta-packages", private: true }, null, 2)}\n`);
 		sh(npm, ["install", "--no-audit", "--no-fund", "--save", source.slice(4)], dir);
 	} else if (/^(git:|https?:\/\/)/.test(source)) {
 		const raw = source.replace(/^git:/, "");

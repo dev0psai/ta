@@ -122,7 +122,7 @@ export class Hindsight {
 					content: transcript.length > 50_000 ? `${transcript.slice(0, 50_000)}\n...[TRUNCATED]` : transcript,
 					document_id: `session-${sessionId}`,
 					update_mode: "append",
-					context: `tim-agent coding session: ${prompt.slice(0, 100)}`,
+					context: `ta coding session: ${prompt.slice(0, 100)}`,
 					timestamp: new Date().toISOString(),
 				},
 			],

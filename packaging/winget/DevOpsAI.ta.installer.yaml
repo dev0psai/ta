@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 # InstallerUrl/InstallerSha256: the release asset in the public tap (ta-X.Y.Z-setup.exe.sha256 there).
-PackageIdentifier: DevOpsAI.TimAgent
+PackageIdentifier: DevOpsAI.ta
 PackageVersion: 0.8.79
 InstallerType: nullsoft
 Scope: user

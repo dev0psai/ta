@@ -1,4 +1,4 @@
-// tim-agent's own settings: ~/.config/tim-agent/settings.json (TIM_AGENT_SETTINGS
+// ta's own settings: ~/.config/ta/settings.json (TA_SETTINGS
 // overrides the path). Written by /settings, /scoped-models and /trust; the
 // LiteLLM key from /login goes to auth.json next to it (mode 600).
 // Environment variables still win over the file.

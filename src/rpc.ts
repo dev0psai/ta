@@ -3,7 +3,7 @@
 //   --mode json   session header, then the run's events, then exit.
 //   --mode rpc    long-lived: commands on stdin, { type:"response" } records and
 //                 the same events on stdout. The subset of commands that maps to
-//                 tim-agent (see RPC_COMMANDS). No @file arguments in rpc mode.
+//                 ta (see RPC_COMMANDS). No @file arguments in rpc mode.
 //
 // Event shapes: agent_start, turn_start, message_start/
 // update/end (update is delta-only: no cumulative message / partial), turn_end,

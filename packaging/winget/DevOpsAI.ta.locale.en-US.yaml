@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
-PackageIdentifier: DevOpsAI.TimAgent
+PackageIdentifier: DevOpsAI.ta
 PackageVersion: 0.8.79
 PackageLocale: en-US
 Publisher: DevOpsAI

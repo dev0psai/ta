@@ -259,7 +259,7 @@ export class Runtime {
 		const rules = o.noContextFiles ? [] : contextFiles(o.cwd, agentDir(env), env);
 		// Rules files are followed in resumed sessions too: any file that is new
 		// or changed since the session's prompt was built (or a session from another tool, whose
-		// prompt never had tim-agent's own file) is added as a system update.
+		// prompt never had ta's own file) is added as a system update.
 		// Written to the session with the next turn, so it is added only once.
 		if (hasSystem && env.TIM_AGENT_RULES_REFRESH !== "0") {
 			const stale = staleContextFiles(rules, getCurrentSystemPrompt(history as never));
@@ -1818,7 +1818,7 @@ function stable(v: unknown): string {
 }
 
 /** --append-system-prompt: each value is a file's contents when it names a file, else the text itself. */
-/** pi.registerProvider argument -> a models.json provider (only the shapes tim-agent can talk). */
+/** pi.registerProvider argument -> a models.json provider (only the shapes ta can talk). */
 function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
 	const id = String(p.id ?? p.name ?? "");
 	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: ta supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");

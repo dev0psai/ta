@@ -221,7 +221,7 @@ test("self-update on Windows: npm prefix without lib/, and the running package i
 	const aside = moveAsideForUpdate(prefix, "win32");
 	assert.ok(aside && existsSync(join(aside, "package.json")), "old package moved aside intact");
 	assert.equal(existsSync(pkg), false, "npm gets an empty slot");
-	assert.equal(packageDir(prefix, "win32"), pkg);
+	assert.equal(packageDir(prefix, "win32", "tim-agent"), pkg);
 	assert.deepEqual(readdirSync(join(prefix, "node_modules")).filter((f) => f.startsWith("tim-agent")), [aside!.split(/[\\/]/).pop()], "earlier leftovers removed");
 });
 
@@ -481,4 +481,46 @@ test("update is needed while any install is behind: an npm copy on another versi
 	const old = realpathSync(mkdtempSync(join(tmpdir(), "oldbrew-")));
 	pkg(join(old, "Cellar", "tim-agent", "0.8.77", "libexec", "node_modules", "tim-agent"), "0.8.77");
 	assert.deepEqual(installsBehind({ npm: [], brew: [old] }, "0.8.77"), [`${old} (brew)`]);
+});
+
+test("package rename (tim-agent -> ta): both names are found; the old package goes only when nothing runs from it", async () => {
+	const { PKG_NAMES, prefixOf, packageDir, kegPackageDir, retireOldPackage } = await import("../src/selfupdate.ts");
+	const { mkdtempSync, mkdirSync, writeFileSync, realpathSync, existsSync, utimesSync } = await import("node:fs");
+	const { join } = await import("node:path");
+	const { tmpdir } = await import("node:os");
+	assert.deepEqual([...PKG_NAMES], ["ta", "tim-agent"]);
+	assert.equal(prefixOf("/u/.local/node/lib/node_modules/ta"), "/u/.local/node");
+	assert.equal(prefixOf("/u/.local/node/lib/node_modules/tim-agent"), "/u/.local/node");
+	if (process.platform === "win32") return;
+	const pre = realpathSync(mkdtempSync(join(tmpdir(), "ren-")));
+	const pkg = (n: string, v: string) => (mkdirSync(join(pre, "lib", "node_modules", n), { recursive: true }), writeFileSync(join(pre, "lib", "node_modules", n, "package.json"), JSON.stringify({ name: n, version: v })));
+	pkg("tim-agent", "0.8.80");
+	assert.equal(packageDir(pre), join(pre, "lib", "node_modules", "tim-agent"), "only the old one installed");
+	assert.equal(retireOldPackage(pre, "ta", { ps: "" }), "", "no ta yet: nothing to retire");
+	pkg("ta", "0.8.81");
+	assert.equal(packageDir(pre), join(pre, "lib", "node_modules", "ta"), "ta wins");
+	const oldDir = join(pre, "lib", "node_modules", "tim-agent");
+	// A tab running the old package by path.
+	assert.equal(retireOldPackage(pre, "ta", { ps: `123 Tue Dec 29 10:00:00 2026 node ${oldDir}/dist/cli.js --session x` }), "kept");
+	// A tab started through bin/ta before ta was installed (its command line shows only the bin path).
+	const ta = join(pre, "lib", "node_modules", "ta", "package.json");
+	utimesSync(ta, new Date(), new Date(Date.now()));
+	assert.equal(retireOldPackage(pre, "ta", { ps: `124 Mon Dec 28 09:00:00 2026 node --max-semi-space-size=1 ${join(pre, "bin", "ta")} --session y` }), "kept");
+	// The same tab started through a symlink to the prefix (~/.local/node -> node-v24…).
+	const { symlinkSync } = await import("node:fs");
+	mkdirSync(join(pre, "bin"), { recursive: true });
+	const link = `${pre}-link`;
+	symlinkSync(pre, link);
+	assert.equal(retireOldPackage(pre, "ta", { ps: `125 Mon Dec 28 09:00:00 2026 node --max-semi-space-size=1 ${join(link, "bin", "tim-agent")} --session z` }), "kept", "symlinked prefix");
+	// Nothing on the old package: removed.
+	assert.equal(retireOldPackage(pre, "ta", { ps: "1 Thu Nov 12 15:04:18 2026 /sbin/launchd" }), "removed");
+	assert.equal(existsSync(oldDir), false);
+	// Homebrew keg: either name inside libexec.
+	const keg = realpathSync(mkdtempSync(join(tmpdir(), "keg-")));
+	mkdirSync(join(keg, "libexec", "node_modules", "tim-agent"), { recursive: true });
+	writeFileSync(join(keg, "libexec", "node_modules", "tim-agent", "package.json"), "{}");
+	assert.equal(kegPackageDir(keg), join(keg, "libexec", "node_modules", "tim-agent"));
+	mkdirSync(join(keg, "libexec", "node_modules", "ta"), { recursive: true });
+	writeFileSync(join(keg, "libexec", "node_modules", "ta", "package.json"), "{}");
+	assert.equal(kegPackageDir(keg), join(keg, "libexec", "node_modules", "ta"));
 });

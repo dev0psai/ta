@@ -3,8 +3,8 @@ name: release
 # Push a tag vX.Y.Z (matching package.json "version") to publish a GitHub
 # Release with an npm tarball. Hosts install it with:
 #   brew install dev0psai/ta/ta                 (public tap, updated by the publish job)
-#   gh release download vX.Y.Z -R bikboy/tim-agent -p 'tim-agent-*.tgz'
-#   npm i -g ./tim-agent-X.Y.Z.tgz
+#   gh release download vX.Y.Z -R bikboy/ta -p 'ta-*.tgz'
+#   npm i -g ./ta-X.Y.Z.tgz
 on:
   push:
     tags: ["v*.*.*"]
@@ -29,6 +29,8 @@ jobs:
     runs-on: ${{ vars.SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","ci"]') || 'ubuntu-latest' }}
     outputs:
       version: ${{ steps.v.outputs.version }}
+      # The npm package name (tarball <name>-X.Y.Z.tgz): ta, tim-agent before the rename.
+      name: ${{ steps.v.outputs.name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +43,7 @@ jobs:
           pkg=$(node -p "require('./package.json').version")
           [ "v$pkg" = "$TAG" ] || { echo "::error::tag $TAG != package.json v$pkg"; exit 1; }
           echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          echo "name=$(node -p "require('./package.json').name")" >> "$GITHUB_OUTPUT"
       - name: gitleaks (full history)
         run: |
           V=8.30.1
@@ -86,7 +89,7 @@ jobs:
           node scripts/shrinkwrap.mjs; if ($LASTEXITCODE -ne 0) { throw "shrinkwrap failed" }
           npm pack --silent; if ($LASTEXITCODE -ne 0) { throw "npm pack failed" }
           node scripts/shrinkwrap.mjs --remove
-          if (-not (Test-Path "tim-agent-${{ needs.verify.outputs.version }}.tgz")) { throw "tarball missing" }
+          if (-not (Test-Path "${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz")) { throw "tarball missing" }
       - name: NSIS
         shell: powershell
         run: |
@@ -98,7 +101,7 @@ jobs:
           if (-not (Test-Path $mk)) { throw "NSIS not installed: $mk missing" }
           # /NOCD: File and OutFile resolve from the repo root (the tgz is there, the next steps
           # want the .exe there), not from packaging\ where the script is.
-          & $mk /NOCD /DVERSION=${{ needs.verify.outputs.version }} /DTGZ=tim-agent-${{ needs.verify.outputs.version }}.tgz packaging\tim-agent.nsi
+          & $mk /NOCD /DVERSION=${{ needs.verify.outputs.version }} /DTGZ=${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz /DPKG=${{ needs.verify.outputs.name }} packaging\ta.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
           if (-not (Test-Path "ta-${{ needs.verify.outputs.version }}-setup.exe")) { throw "setup.exe missing" }
       # Installs and uninstalls for real, but on a scratch PATH variable (TaTestPath), so the
@@ -120,7 +123,8 @@ jobs:
             if ("$v" -notmatch [regex]::Escape("ta ${{ needs.verify.outputs.version }}")) { throw "installed ta says: $v" }
             Write-Host "installed: $v"
             # Dependencies are the shrinkwrap's (npm ci), not a fresh resolution of ^ ranges.
-            $pkgDir = "$dir\node_modules\tim-agent"
+            $pkgName = (Get-Content package.json -Raw | ConvertFrom-Json).name
+            $pkgDir = "$dir\node_modules\$pkgName"
             if (-not (Test-Path "$pkgDir\npm-shrinkwrap.json")) { throw "installed package has no npm-shrinkwrap.json" }
             # node, not ConvertFrom-Json: PowerShell 5 rejects the lockfile's "" key (the root package).
             $want = & node -p "require(process.argv[1]).packages['node_modules/@earendil-works/pi-codemode'].version" "$pkgDir\npm-shrinkwrap.json"
@@ -161,25 +165,38 @@ jobs:
         run: |
           set -euo pipefail
           npm run --silent pack:release
-          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          f=${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz
           test -f "$f"
-          # The tarball must install and run on its own, the way tim-agent update installs it:
+          # The tarball must install and run on its own, the way ta update installs it:
           # no install scripts, then npm ci inside the package (pinned to its shrinkwrap).
-          npm i -g "./$f" --no-audit --no-fund --ignore-scripts
-          g="$(npm root -g)/tim-agent"
+          # Into a fresh prefix: the runner's global node keeps packages from earlier releases.
+          pre="$RUNNER_TEMP/install-check"; rm -rf "$pre"
+          npm i -g --prefix "$pre" "./$f" --no-audit --no-fund --ignore-scripts
+          g="$pre/lib/node_modules/${{ needs.verify.outputs.name }}"
           (cd "$g" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           want=$(node -p "require('$g/npm-shrinkwrap.json').packages['node_modules/@earendil-works/pi-codemode'].version")
           got=$(node -p "require('$g/node_modules/@earendil-works/pi-codemode/package.json').version")
           [ "$want" = "$got" ] || { echo "::error::pi-codemode $got, shrinkwrap pins $want"; exit 1; }
-          ta --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
-          tim-agent --version | grep -qx "ta ${{ needs.verify.outputs.version }}"   # the old command name still works
+          "$pre/bin/ta" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
+          "$pre/bin/tim-agent" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"   # the old command name still works
+          # The update from the previous release's package name: an existing tim-agent install takes
+          # the renamed package (npm needs --force to hand over the ta/tim-agent links).
+          old="$RUNNER_TEMP/rename-check"; rm -rf "$old"
+          prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          if [ -n "$prev" ] && GH_TOKEN="${{ github.token }}" gh release download "$prev" -R "${{ github.repository }}" -p 'tim-agent-*.tgz' -D "$old/dl" 2>/dev/null; then
+            npm i -g --prefix "$old" "$old"/dl/tim-agent-*.tgz --no-audit --no-fund --ignore-scripts >/dev/null
+            npm i -g --prefix "$old" "./$f" --no-audit --no-fund --ignore-scripts --force >/dev/null
+            "$old/bin/ta" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
+            "$old/bin/tim-agent" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
+            echo "update from $prev (package tim-agent) to ${{ needs.verify.outputs.name }}: ok"
+          fi
           sha256sum "$f" > "$f.sha256"
       - name: security check of the tarball (it is public through the brew tap)
         env:
           PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
         run: |
           set -euo pipefail
-          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          f=${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz
           d="$RUNNER_TEMP/pkgcheck"
           rm -rf "$d" && mkdir -p "$d" && tar -xzf "$f" -C "$d"
           # 1. what ships: expected files only, no install scripts, no private strings, no comments
@@ -209,7 +226,7 @@ jobs:
           set -euo pipefail
           prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
           {
-            echo "## tim-agent $TAG"
+            echo "## ta $TAG"
             echo
             if [ -n "$prev" ]; then echo "Changes since $prev:"; git log --no-merges --format='- %s' "$prev..$TAG"; else echo "First release."; git log --no-merges --format='- %s' "$TAG"; fi
             echo
@@ -227,7 +244,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          f=tim-agent-${{ needs.verify.outputs.version }}.tgz
+          f=${{ needs.verify.outputs.name }}-${{ needs.verify.outputs.version }}.tgz
           setup=ta-${{ needs.verify.outputs.version }}-setup.exe
           gh run download "$GITHUB_RUN_ID" -n windows-installer -D "$RUNNER_TEMP/artifacts" -R "${{ github.repository }}"
           cp "$RUNNER_TEMP/artifacts/$setup" .
@@ -236,7 +253,7 @@ jobs:
             gh release upload "$TAG" $navargs --clobber
           else
             pre=""; case "$TAG" in v0.*) pre="--prerelease";; esac
-            gh release create "$TAG" $navargs --title "tim-agent $TAG" --notes-file notes.md $pre
+            gh release create "$TAG" $navargs --title "ta $TAG" --notes-file notes.md $pre
           fi
       - name: brew taps + Windows installer -> dev0psai/homebrew-ta (and the old dev0psai/homebrew-tim-agent)
         # The source repo is private, so brew and winget cannot fetch its release assets. A public
@@ -251,7 +268,7 @@ jobs:
         run: |
           set -euo pipefail
           v=${{ needs.verify.outputs.version }}
-          f=tim-agent-$v.tgz
+          f=${{ needs.verify.outputs.name }}-$v.tgz
           setup=ta-$v-setup.exe
           sha=$(cut -d' ' -f1 "$f.sha256")
           publish() { # <repo> <formula file> <deploy key>
@@ -272,7 +289,7 @@ jobs:
             grep -q "main/$f\"" "$tap/Formula/$formula"
             grep -q "sha256 \"$sha\"" "$tap/Formula/$formula"
             # main keeps the last 3 versions (older ones stay in the tap's GitHub Releases).
-            (cd "$tap" && ls tim-agent-*.tgz | sort -V | head -n -3 | while read -r old; do git rm -q "$old" "$old.sha256" 2>/dev/null || git rm -q "$old"; done)
+            (cd "$tap" && for f in ta-*.tgz tim-agent-*.tgz; do [ -f "$f" ] && echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)\.tgz$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
             # Installers: ta-X.Y.Z-setup.exe (and the older tim-agent-X.Y.Z-setup.exe); keep the 3 newest
             # versions whatever the name, remove the rest with their .sha256 (when there is one).
             (cd "$tap/windows" && for f in ta-*-setup.exe tim-agent-*-setup.exe; do [ -f "$f" ] && echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)-setup\.exe$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)

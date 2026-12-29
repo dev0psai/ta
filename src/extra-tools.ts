@@ -92,7 +92,7 @@ export function webTools(router: { baseUrl: string; apiKey: string | (() => Prom
 				// identity: a globally preloaded undici dispatcher (NODE_OPTIONS on
 				// a Mac) skips fetch's decompression and returns raw brotli.
 				const res = await fetch(p.url, {
-					headers: { "User-Agent": "tim-agent/1", Accept: "text/html,text/plain,*/*", "Accept-Encoding": "identity" },
+					headers: { "User-Agent": "ta/1", Accept: "text/html,text/plain,*/*", "Accept-Encoding": "identity" },
 					signal: AbortSignal.timeout(45_000),
 				});
 				const pg = pageText(await res.text());
@@ -136,7 +136,7 @@ export function hindsightTools(cfg: HindsightConfig): AgentTool<any>[] {
 			parameters: obj({ content: str({ description: "The fact, with enough context to stand alone" }) }),
 			execute: async (_id, p) => {
 				try {
-					await post("/memories", { items: [{ content: p.content, context: "tim-agent: explicit user save", timestamp: new Date().toISOString() }], async: false });
+					await post("/memories", { items: [{ content: p.content, context: "ta: explicit user save", timestamp: new Date().toISOString() }], async: false });
 					return text("Memory retained.");
 				} catch (e) {
 					return text(`retain failed: ${(e as Error).message}`, true);

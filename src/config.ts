@@ -34,13 +34,13 @@ export interface ProviderSpec {
 	builtin?: unknown;
 }
 
-/** APIs tim-agent can talk (pi-ai implementations it bundles). */
+/** APIs ta can talk (pi-ai implementations it bundles). */
 export const SUPPORTED_APIS = ["openai-completions", "anthropic-messages", "google-generative-ai"] as const;
 export const HOME_PROVIDER = "litellm";
 
 export interface Catalog {
 	providers: Record<string, ProviderSpec>;
-	/** Providers in models.json that tim-agent cannot use (unsupported api, no baseUrl). */
+	/** Providers in models.json that ta cannot use (unsupported api, no baseUrl). */
 	skipped: Array<{ id: string; reason: string }>;
 }
 

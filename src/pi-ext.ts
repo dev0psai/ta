@@ -19,7 +19,7 @@
 // Imports plugins expect are mapped to ta's copies:
 //   @mariozechner/* and @earendil-works/* (pi-tui, pi-ai, pi-agent-core), typebox, @sinclair/typebox.
 //
-// Which plugins load: ~/.config/tim-agent/plugins.json
+// Which plugins load: ~/.config/ta/plugins.json
 //   { "plugins": ["ai-quota-status.ts", "npm:pi-hindsight"] }
 // Names resolve against <data folder>/extensions, npm:<pkg> against the data folder's
 // package dir (npm/node_modules). No file = DEFAULT_PLUGINS.
@@ -485,7 +485,7 @@ export class PiExtensionHost {
 			getSettings: () => this.rt.settings?.() ?? {},
 			// pi.exec: run a program without a shell (the API's result shape).
 			exec: (cmd: string, args: string[] = [], opts: { signal?: AbortSignal; timeout?: number; cwd?: string; maxBuffer?: number } = {}) => execNoShell(cmd, args, { ...opts, cwd: opts.cwd ?? this.ctx.cwd }),
-			// CLI flags from extensions: tim-agent's parser does not know them, so they read their default.
+			// CLI flags from extensions: ta's parser does not know them, so they read their default.
 			// pi.registerFlag: the value comes from the command line (--name / --name=value), else the default.
 			registerFlag: (name: string, def: { default?: unknown; type?: string; description?: string }) => {
 				this.flagDefs.set(name, def ?? {});
@@ -565,7 +565,7 @@ export class PiExtensionHost {
 	}
 	/** Flags extensions registered (name -> value; the default unless set). */
 	readonly flags = new Map<string, unknown>();
-	/** --flags from the command line that tim-agent itself does not know. */
+	/** --flags from the command line that ta itself does not know. */
 	cliFlags: Record<string, string | boolean> = {};
 	private busHandlers = new Map<string, Array<(d: unknown) => void>>();
 	private bus = {

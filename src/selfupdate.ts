@@ -1,5 +1,5 @@
-// /update and `tim-agent update`: install the latest release into every
-// tim-agent install on PATH (e.g. ~/.local/node and Homebrew), then the TUI
+// /update and `ta update`: install the latest release into every
+// ta install on PATH (e.g. ~/.local/node and Homebrew), then the TUI
 // restarts itself on the current session with the new code.
 //
 // The repo is private, so the tarball comes through `gh release download`
@@ -7,7 +7,7 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -47,20 +47,23 @@ export function relaunchArgs(argv: string[], sessionId?: string): string[] {
 	return sessionId ? [...out, "--session", sessionId] : out;
 }
 
-/** Package dir of the running tim-agent (…/lib/node_modules/tim-agent). */
+/** npm package names: the current one first, then the name before the rename. */
+export const PKG_NAMES = ["ta", "tim-agent"] as const;
+
+/** Package dir of the running ta (…/lib/node_modules/<ta|tim-agent>). */
 export function runningInstall(): string {
 	return fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 }
 
 /**
  * npm prefix of an install dir, or undefined (a git checkout):
- * Unix <prefix>/lib/node_modules/tim-agent, Windows <prefix>\node_modules\tim-agent.
+ * Unix <prefix>/lib/node_modules/<ta|tim-agent>, Windows <prefix>\node_modules\<ta|tim-agent>.
  */
 export function prefixOf(pkgDir: string, platform: string = process.platform): string | undefined {
 	const sep = pkgDir.includes("\\") ? "\\" : "/";
 	const parts = pkgDir.split(/[\\/]/);
 	const n = parts.length;
-	if (n < 3 || parts[n - 1] !== "tim-agent" || parts[n - 2] !== "node_modules") return undefined;
+	if (n < 3 || !(PKG_NAMES as readonly string[]).includes(parts[n - 1]) || parts[n - 2] !== "node_modules") return undefined;
 	if (n >= 4 && parts[n - 3] === "lib") return parts.slice(0, n - 3).join(sep);
 	return platform === "win32" ? parts.slice(0, n - 2).join(sep) : undefined;
 }
@@ -108,11 +111,11 @@ export function brewOf(path: string): { prefix: string; keg: string; formula: st
 export function currentPackageDir(pkgDir: string): string {
 	const b = brewOf(pkgDir);
 	if (!b) return pkgDir;
-	return join(optDir(b.prefix) ?? join(b.prefix, "opt", b.formula), "libexec", "node_modules", "tim-agent");
+	return kegPackageDir(optDir(b.prefix) ?? join(b.prefix, "opt", b.formula));
 }
 
 /**
- * Remove old Homebrew kegs (<prefix>/Cellar/tim-agent/<v>) that nothing runs from: not the
+ * Remove old Homebrew kegs (<prefix>/Cellar/<formula>/<v>) that nothing runs from: not the
  * current keg (opt/tim-agent) and not one any process names in its command line (a tab started
  * before an upgrade runs node on <keg>/libexec/…/cli.js and may still load modules from it).
  * `ps` is the process list (command lines), injectable for tests. Best effort; returns
@@ -144,6 +147,19 @@ export function cleanupKegs(prefix: string, ps?: string, ignorePid?: number): st
 		} catch {}
 	}
 	return removed;
+}
+
+/** Like processList, with each process's start time: "pid lstart command" per line. */
+function processListWithStart(ignorePid?: number): string | undefined {
+	if (process.platform === "win32") return undefined; // no ps: the old folder is kept (harmless)
+	try {
+		return execFileSync("ps", ["-axo", "pid=,lstart=,command="], { encoding: "utf8", maxBuffer: 16 << 20, timeout: 10_000, env: { ...process.env, LC_ALL: "C" } })
+			.split("\n")
+			.filter((l) => ignorePid === undefined || Number.parseInt(l.trim(), 10) !== ignorePid)
+			.join("\n");
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -223,9 +239,87 @@ export function keepBinLinks(prefix: string, platform: string = process.platform
 	};
 }
 
-/** The package dir inside a prefix (Windows has no lib/ level). */
-export function packageDir(prefix: string, platform: string = process.platform): string {
-	return platform === "win32" ? join(prefix, "node_modules", "tim-agent") : join(prefix, "lib", "node_modules", "tim-agent");
+/**
+ * After the package rename: remove the old npm package (tim-agent) from a prefix once ta is installed
+ * there and no process runs from the old folder. Windows: a running ta holds its files, so only an
+ * unused folder is removed (rmSync fails otherwise, and it is tried again on the next update).
+ */
+export function retireOldPackage(prefix: string, newName: string, o: { ps?: string; ignorePid?: number; platform?: string } = {}): "" | "kept" | "removed" {
+	const platform = o.platform ?? process.platform;
+	const old = PKG_NAMES.find((n) => n !== newName);
+	if (!old) return "";
+	const mods = modulesDir(prefix, platform);
+	const oldDir = join(mods, old);
+	if (!existsSync(join(mods, newName, "package.json")) || !existsSync(oldDir)) return "";
+	// In use: a process whose command line names the old folder, or one started through this
+	// prefix's ta / tim-agent commands before the new package was installed (its command line shows
+	// only bin/<cmd>, which pointed at the old package then).
+	const ps = o.ps ?? processListWithStart(o.ignorePid);
+	if (ps === undefined) return "";
+	const sep = platform === "win32" ? "\\" : "/";
+	const bins = ["ta", "tim-agent"].map((c) => join(prefix, "bin", c));
+	// A command line may name the prefix through a symlink (~/.local/node -> node-v24…): compare real paths.
+	const real = (p: string) => {
+		try {
+			return realpathSync(p);
+		} catch {
+			return p;
+		}
+	};
+	const binDir = real(join(prefix, "bin"));
+	const viaBin = (cmd: string) =>
+		cmd.split(/\s+/).some((t) => /[\\/]bin[\\/](ta|tim-agent)(\.cmd)?$/.test(t) && (bins.includes(t) || real(dirname(t)) === binDir));
+	let installed = 0;
+	try {
+		installed = statSync(join(mods, newName, "package.json")).mtimeMs;
+	} catch {}
+	for (const line of ps.split("\n")) {
+		if (line.includes(`${oldDir}${sep}`)) return "kept";
+		const m = line.match(/^\s*\d+\s+(\w{3} \w{3}\s+\d+ \d\d:\d\d:\d\d \d{4})\s+(.*)$/);
+		if (!m) continue;
+		const started = Date.parse(m[1]);
+		if (viaBin(m[2]) && (!Number.isFinite(started) || started <= installed + 1000)) return "kept";
+	}
+	try {
+		rmSync(oldDir, { recursive: true, force: true });
+		return existsSync(oldDir) ? "kept" : "removed";
+	} catch {
+		return "kept";
+	}
+}
+
+/** <prefix>/[lib/]node_modules (Windows has no lib/ level). */
+function modulesDir(prefix: string, platform: string): string {
+	return platform === "win32" ? join(prefix, "node_modules") : join(prefix, "lib", "node_modules");
+}
+
+/**
+ * The package dir inside a prefix: the installed name (ta, else the older tim-agent), or `name`
+ * when given (the name a new install gets).
+ */
+export function packageDir(prefix: string, platform: string = process.platform, name?: string): string {
+	const mods = modulesDir(prefix, platform);
+	if (name) return join(mods, name);
+	// The installed one: package.json, else the folder with the CLI (a half-written install).
+	for (const n of PKG_NAMES) if (existsSync(join(mods, n, "package.json"))) return join(mods, n);
+	for (const n of PKG_NAMES) if (existsSync(join(mods, n, "dist", "cli.js"))) return join(mods, n);
+	return join(mods, PKG_NAMES[0]);
+}
+
+/** The package dir inside a Homebrew keg/opt dir (libexec/node_modules/<ta|tim-agent>). */
+export function kegPackageDir(dir: string): string {
+	for (const n of PKG_NAMES) if (existsSync(join(dir, "libexec", "node_modules", n, "package.json"))) return join(dir, "libexec", "node_modules", n);
+	return join(dir, "libexec", "node_modules", PKG_NAMES[1]);
+}
+
+/** The npm package name inside a release tarball (its package.json), read without unpacking to disk. */
+export function tarballPackageName(tgz: string): string | undefined {
+	try {
+		const out = execFileSync("tar", ["-xzOf", tgz, "package/package.json"], { encoding: "utf8", maxBuffer: 4 << 20, timeout: 30_000 });
+		return (JSON.parse(out) as { name?: string }).name;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -239,15 +333,16 @@ export function moveAsideForUpdate(prefix: string, platform: string = process.pl
 	const dir = packageDir(prefix, platform);
 	if (!existsSync(dir)) return undefined;
 	const parent = dirname(dir);
-	// Leftovers from earlier updates: delete those no process holds any more.
+	const name = dir.split(/[\\/]/).pop() as string;
+	// Leftovers from earlier updates (either package name): delete those no process holds any more.
 	for (const f of readdirSync(parent)) {
-		if (f.startsWith("tim-agent.old-")) {
+		if (PKG_NAMES.some((n) => f.startsWith(`${n}.old-`))) {
 			try {
 				rmSync(join(parent, f), { recursive: true, force: true });
 			} catch {}
 		}
 	}
-	const aside = join(parent, `tim-agent.old-${Date.now()}`);
+	const aside = join(parent, `${name}.old-${Date.now()}`);
 	renameSync(dir, aside);
 	return aside;
 }
@@ -267,18 +362,18 @@ export function installsBehind(found: { npm: string[]; brew: string[] }, to: str
 	};
 	for (const p of found.npm) if (version(join(packageDir(p, platform), "package.json")) !== to) behind.push(p);
 	for (const p of found.brew) {
-		const ta = join(p, "opt", BREW_FORMULA, "libexec", "node_modules", "tim-agent", "package.json");
+		const ta = join(kegPackageDir(join(p, "opt", BREW_FORMULA)), "package.json");
 		if (!existsSync(ta) || version(ta) !== to || existsSync(join(p, "Cellar", OLD_FORMULA))) behind.push(`${p} (brew)`);
 	}
 	return behind;
 }
 
-/** Global npm installs to update: the running one first, then every other tim-agent on PATH. */
+/** Global npm installs to update: the running one first, then every other ta on PATH. */
 export function installs(env: NodeJS.ProcessEnv = process.env, running: string = runningInstall()): string[] {
 	return allInstalls(env, running).npm;
 }
 
-/** npm prefixes and Homebrew prefixes with a tim-agent: the running one first, then PATH. */
+/** npm prefixes and Homebrew prefixes with ta: the running one first, then PATH. */
 export function allInstalls(env: NodeJS.ProcessEnv = process.env, running: string = runningInstall()): { npm: string[]; brew: string[] } {
 	const npm: string[] = [];
 	const brew: string[] = [];
@@ -304,7 +399,7 @@ export function allInstalls(env: NodeJS.ProcessEnv = process.env, running: strin
 		const bin = join(d, "tim-agent");
 		if (!existsSync(bin)) continue;
 		try {
-			// npm: …/tim-agent/dist/cli.js -> …/tim-agent. Homebrew: …/Cellar/tim-agent/<v>/bin/ta.
+			// npm: …/<package>/dist/cli.js -> …/<package>. Homebrew: …/Cellar/<formula>/<v>/bin/ta.
 			const real = realpathSync(bin);
 			add(brewOf(real) ? real : dirname(dirname(real)));
 		} catch {}
@@ -398,7 +493,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			});
 			// ta / tim-agent belong to the ta formula (the old formula or an npm install may have them).
 			await run(brew, ["link", "--overwrite", BREW_FORMULA], { env: benv });
-			const pkg = JSON.parse(readFileSync(join(prefix, "opt", BREW_FORMULA, "libexec", "node_modules", "tim-agent", "package.json"), "utf8")) as { version: string };
+			const pkg = JSON.parse(readFileSync(join(kegPackageDir(join(prefix, "opt", BREW_FORMULA)), "package.json"), "utf8")) as { version: string };
 			if (pkg.version !== to) throw new Error(`brew installed ${pkg.version} (the tap may not have ${to} yet)`);
 			result.installed.push(`${prefix} (brew)`);
 			const gone = cleanupKegs(prefix, undefined, o.exiting ? process.pid : undefined);
@@ -411,39 +506,49 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			result.failed[`${prefix} (brew)`] = (e as Error).message;
 		}
 	}
-	if (!found.npm.length && !found.brew.length) throw new Error("no npm or Homebrew install of tim-agent found (running from a checkout?)");
+	if (!found.npm.length && !found.brew.length) throw new Error("no npm or Homebrew install of ta found (running from a checkout?)");
 	const npmBehind = found.npm.filter((p) => behind.has(p));
 	if (!npmBehind.length) return result;
 	const dir = mkdtempSync(join(tmpdir(), "ta-update-"));
 	try {
 		log(`downloading ${tag}…`);
-		await run("gh", ["release", "download", tag, "-R", REPO, "-p", "tim-agent-*.tgz", "-p", "tim-agent-*.tgz.sha256", "-D", dir]);
-		const tgz = join(dir, `tim-agent-${to}.tgz`);
-		if (!existsSync(tgz)) throw new Error(`release ${tag} has no tim-agent-${to}.tgz`);
+		// ta-X.Y.Z.tgz since the package rename, tim-agent-X.Y.Z.tgz before.
+		await run("gh", ["release", "download", tag, "-R", REPO, "-p", "ta-*.tgz", "-p", "ta-*.tgz.sha256", "-p", "tim-agent-*.tgz", "-p", "tim-agent-*.tgz.sha256", "-D", dir]);
+		const tgz = PKG_NAMES.map((n) => join(dir, `${n}-${to}.tgz`)).find((f) => existsSync(f)) ?? join(dir, `ta-${to}.tgz`);
+		if (!existsSync(tgz)) throw new Error(`release ${tag} has no ta-${to}.tgz`);
+		const newName = tarballPackageName(tgz) ?? PKG_NAMES[0];
 		const sumFile = `${tgz}.sha256`;
 		if (existsSync(sumFile)) {
 			const want = readFileSync(sumFile, "utf8").trim().split(/\s+/)[0];
 			const got = createHash("sha256").update(readFileSync(tgz)).digest("hex");
-			if (want !== got) throw new Error(`checksum mismatch for tim-agent-${to}.tgz`);
+			if (want !== got) throw new Error(`checksum mismatch for ${tgz.split(/[\\/]/).pop()}`);
 		} else log("no .sha256 in the release; installing unchecked");
 		for (const prefix of npmBehind) {
 			log(`installing into ${prefix}…`);
 			const npm = npmFor(prefix);
 			const takenOver = binTakenOver(prefix);
-			const links = takenOver ? ["--no-bin-links"] : [];
+			// The package changes name (tim-agent -> ta): npm refuses to take over the old package's
+			// bin links (ta, tim-agent) without --force. The old package stays next to the new one
+			// (running tabs load from it) and is removed by retireOldPackage once nothing does.
+			const renaming = !existsSync(join(packageDir(prefix, process.platform, newName), "package.json")) && existsSync(join(packageDir(prefix), "package.json"));
+			const links = takenOver ? ["--no-bin-links"] : renaming ? ["--force"] : [];
 			const restoreLinks = takenOver ? keepBinLinks(prefix) : () => {};
 			let aside: string | undefined;
 			try {
-				aside = moveAsideForUpdate(prefix);
+				aside = renaming ? undefined : moveAsideForUpdate(prefix);
 				try {
 					await run(npm.cmd, [...npm.args, "i", "-g", "--prefix", prefix, "--no-fund", "--no-audit", "--ignore-scripts", ...links, tgz], { cwd: dir });
 				} finally {
 					restoreLinks();
 				}
-				await pinDependencies(npm, packageDir(prefix));
-				const pkg = JSON.parse(readFileSync(join(packageDir(prefix), "package.json"), "utf8")) as { version: string };
+				const installedDir = packageDir(prefix, process.platform, newName);
+				await pinDependencies(npm, installedDir);
+				const pkg = JSON.parse(readFileSync(join(installedDir, "package.json"), "utf8")) as { version: string };
 				if (pkg.version !== to) throw new Error(`installed version is ${pkg.version}`);
 				result.installed.push(prefix);
+				const gone = retireOldPackage(prefix, newName, { ignorePid: o.exiting ? process.pid : undefined });
+				if (gone === "removed") log(`removed the old tim-agent package in ${prefix}`);
+				else if (gone === "kept") log(`the old tim-agent package in ${prefix} stays until the tabs running it restart`);
 			} catch (e) {
 				result.failed[prefix] = (e as Error).message;
 				// Failed after moving the old package aside: put it back, so ta still runs.

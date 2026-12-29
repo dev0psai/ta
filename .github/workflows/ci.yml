@@ -43,8 +43,8 @@ jobs:
           d="$RUNNER_TEMP/pkgcheck"
           rm -rf "$d" && mkdir -p "$d"
           npm run --silent pack:release >/dev/null
-          mv "tim-agent-$(node -p 'require("./package.json").version').tgz" "$d/"
-          tar -xzf "$d"/tim-agent-*.tgz -C "$d"
+          mv "$(node -p 'const p=require("./package.json"); p.name+"-"+p.version').tgz" "$d/"
+          tar -xzf "$d"/*.tgz -C "$d"
           node scripts/check-package.mjs "$d"
           ./gitleaks dir -c .gitleaks.toml --no-banner --redact --exit-code 1 "$d/package"
           test -f "$d/package/npm-shrinkwrap.json"

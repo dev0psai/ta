@@ -9,7 +9,7 @@
 // when a previous summary exists, tool results truncated to 2000 chars,
 // thinking omitted. Entry: type "compaction" with summary, firstKeptEntryId,
 // tokensBefore, systemMessage checkpoint and details {readFiles, modifiedFiles},
-// so pi and pi-sessiond read tim-agent compactions and vice versa.
+// so other tools that read the session format read ta's compactions and vice versa.
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 

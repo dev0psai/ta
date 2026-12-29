@@ -1,6 +1,6 @@
 {
-  "name": "tim-agent",
-  "version": "0.8.79",
+  "name": "ta",
+  "version": "0.8.82",
   "description": "ta: a coding agent for the terminal: small requests, any model provider, extensions, MCP, loop guard",
   "keywords": [
     "ai",
@@ -37,7 +37,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/postbuild.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test --experimental-strip-types \"test/*.test.ts\"",
+    "test": "node scripts/run-tests.mjs",
     "smoke": "node dist/cli.js --version && node dist/cli.js --help",
     "check": "npm run typecheck && npm run build && npm test && npm run smoke",
     "pack:release": "node scripts/shrinkwrap.mjs && npm pack --silent; node scripts/shrinkwrap.mjs --remove"

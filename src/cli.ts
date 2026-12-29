@@ -2,7 +2,7 @@
 // --max-semi-space-size=1: V8's default young generation (16-32 MB semi-spaces) mostly holds
 // garbage for an interactive agent; 1 MB cuts RSS ~30% (59 MB session: 475 -> 335 MB), startup
 // +0.05 s. Same flag tsm's server uses. env -S works on macOS/Linux; Windows uses npm's shim.
-// tim-agent CLI: headless (-p) and a plain interactive loop.
+// ta CLI: headless (-p) and a plain interactive loop.
 
 import "./env-names.ts"; // first: TA_* -> TIM_AGENT_*, ~/.config/ta
 import { existsSync, readFileSync } from "node:fs";
@@ -366,14 +366,14 @@ async function interactive(args: Args): Promise<number> {
 	return 0;
 }
 
-/** pi-style package commands: tim-agent install|remove|list. */
+/** Package commands: ta install|remove|list. */
 function packageCommand(argv: string[]): number | undefined {
 	const [sub, ...rest] = argv;
 	if (!["install", "remove", "uninstall", "list"].includes(sub ?? "")) return undefined;
 	const P = pkgs;
 	if (sub === "list") {
 		const src = P.listSources();
-		process.stdout.write(src.length ? `${src.map((s) => `${s}  →  ${P.specFor(s)}`).join("\n")}\n` : "no packages installed (tim-agent install npm:<name> | git:<repo> | <path>)\n");
+		process.stdout.write(src.length ? `${src.map((s) => `${s}  →  ${P.specFor(s)}`).join("\n")}\n` : "no packages installed (ta install npm:<name> | git:<repo> | <path>)\n");
 		return 0;
 	}
 	const source = rest.find((r) => !r.startsWith("-"));
@@ -472,7 +472,7 @@ async function main(argv: string[]): Promise<number> {
 		}
 	}
 	if (argv[0] === "update") {
-		// pi update: install the latest release into every tim-agent install on PATH.
+		// update: install the latest release into every ta install on PATH.
 		const { selfUpdate } = await import("./selfupdate.ts");
 		try {
 			const r = await selfUpdate(version(), { force: argv.includes("--force"), exiting: true, log: (m) => process.stderr.write(dim(`${m}\n`)) });
@@ -492,7 +492,7 @@ async function main(argv: string[]): Promise<number> {
 	try {
 		args = parseArgs(argv);
 	} catch (e) {
-		process.stderr.write(`tim-agent: ${(e as Error).message}\n`);
+		process.stderr.write(`ta: ${(e as Error).message}\n`);
 		return 2;
 	}
 	applyProcessFlags(args);
@@ -519,7 +519,7 @@ async function main(argv: string[]): Promise<number> {
 		}
 		return await interactive(args);
 	} catch (e) {
-		process.stderr.write(`tim-agent: ${(e as Error).message}\n`);
+		process.stderr.write(`ta: ${(e as Error).message}\n`);
 		return 1;
 	}
 }

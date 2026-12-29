@@ -1,4 +1,4 @@
-// pi-format session files (version 3 JSONL), so pi, pi-sessiond and tim-agent
+// Session files (version 3 JSONL), shared with other tools that read the format
 // can all open the same sessions.
 //
 // Write side: header, model_change, thinking_level_change, message entries,
@@ -607,7 +607,7 @@ export function lockSession(path: string): number | undefined {
  * reused, and on Windows quickly (2026-12-24: after a tsm restart the old
  * ta's pid now belonged to a conhost.exe, and the session refused to open with
  * "is open in another process"). The holder must be a node process running
- * tim-agent or pi, and on Windows it must have started before the lock was
+ * ta (or another agent using the format), and on Windows it must have started before the lock was
  * written.
  */
 export function lockHolderAlive(pid: number, lockFile: string): boolean {

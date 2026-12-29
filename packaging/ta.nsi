@@ -1,6 +1,6 @@
 ; Windows installer for ta (formerly tim-agent; NSIS): for winget and a plain double-click install.
 ; Built by .github/workflows/release.yml on a Windows runner:
-;   makensis /NOCD /DVERSION=0.9.0 /DTGZ=tim-agent-0.9.0.tgz packaging\tim-agent.nsi
+;   makensis /NOCD /DVERSION=0.9.0 /DTGZ=ta-0.9.0.tgz packaging\ta.nsi
 ; from the repo root (/NOCD: the tgz and the .exe are there, not in packaging\).
 ; Needs Node.js (the app runs on it); the installer looks for the official MSI location.
 Unicode true
@@ -9,6 +9,10 @@ Unicode true
 !endif
 !ifndef TGZ
   !error "TGZ is required"
+!endif
+; The npm package name inside the tarball (node_modules\<PKG>): ta, or tim-agent before the rename.
+!ifndef PKG
+  !define PKG "ta"
 !endif
 
 Name "ta ${VERSION}"
@@ -86,7 +90,7 @@ Var NpmCli
   ${EndIf}
 !macroend
 
-Section "tim-agent" SEC_MAIN
+Section "ta" SEC_MAIN
   !insertmacro FIND_NODE
   SetOutPath "$INSTDIR"
   File "${TGZ}"
@@ -102,7 +106,7 @@ Section "tim-agent" SEC_MAIN
   ${EndIf}
   ; npm resolves ^ ranges afresh for a tarball; npm ci in the package follows its
   ; npm-shrinkwrap.json, so the dependencies are exactly the ones the release checked.
-  SetOutPath "$INSTDIR\node_modules\tim-agent"
+  SetOutPath "$INSTDIR\node_modules\${PKG}"
   nsExec::ExecToStack '"$NodeExe" "$NpmCli" ci --omit=dev --ignore-scripts --no-fund --no-audit'
   Pop $0
   Pop $1

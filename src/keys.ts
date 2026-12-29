@@ -3,7 +3,7 @@
 // list actions (tui.*) go to pi-tui's own keybindings manager, so an override
 // there changes the editor too. /reload re-reads the file.
 //
-// Ctrl+Q stays the voice key (the voice plugin registers it), so tim-agent's
+// Ctrl+Q stays the voice key (a voice extension registers it), so ta's
 // follow-up default is Alt+Enter on every platform.
 
 import { existsSync, readFileSync } from "node:fs";

@@ -7,7 +7,7 @@ import { dirname, join, parse } from "node:path";
 import { type Skill, skillsBlock } from "./skills.ts";
 import { dataDir, defaultConfigDir, projectDirs } from "./naming.ts";
 
-const BASE_V1 = `You are tim-agent, a coding assistant working in a terminal on the user's machine.
+const BASE_V1 = `You are ta, a coding assistant working in a terminal on the user's machine.
 Tools: bash (run commands), read (read files), edit (exact unique replacement), write (create/overwrite files),
 plus any listed below (web_search/web_fetch for current facts, hindsight_* for long-term memory).
 Work directly: inspect with bash/read, change files with edit/write, verify by running tests or the program.
@@ -15,10 +15,10 @@ Prefer edit over write for existing files. Keep tool output small (head, grep, w
 if you did not run or read something, say so. Be concise in the final answer.`;
 
 /**
- * v2: pi's editing and web rules + tim-agent's honesty rules, no tool list
+ * v2: editing and web rules + honesty rules, no tool list
  * (the tool schemas already carry names and descriptions).
  */
-const BASE_V2 = `You are tim-agent, a coding agent in the user's terminal. Inspect, change and verify; do not guess.
+const BASE_V2 = `You are ta, a coding agent in the user's terminal. Inspect, change and verify; do not guess.
 - Be economical with tool calls: look at several small related files in one bash command (e.g. cat a.py b.py) instead of one call each; use read for single or large files (offset/limit). Keep command output small (head, grep, wc -l).
 - Do not re-read a file you just read or wrote; edit from what you saw.
 - Change existing files with edit: each old_text must match exactly once; keep it short. Put all changes to one file in one edit call (edits[]). Use write only for new files or full rewrites.
@@ -54,7 +54,7 @@ export type PromptStyle = "v1" | "v2" | "v3" | "v4";
 const CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 
 /**
- * Every rules file, as pi loads them plus tim-agent's own:
+ * Every rules file:
  *  1. pi's global file in the agent dir (AGENTS.override.md > AGENTS.md > CLAUDE.md),
  *  2. ~/.config/ta/AGENTS.md (TA_AGENTS_MD overrides the path),
  *  3. APPEND_SYSTEM.md: <cwd>/.pi/APPEND_SYSTEM.md, else the agent dir's (pi's precedence),

@@ -361,7 +361,7 @@ export function changelog(repo: string, n = 5): string {
 	});
 	return out
 		.split("\n")
-		.filter((l) => !/^## tim-agent v/.test(l) && !/^Changes since/.test(l))
+		.filter((l) => !/^## (ta|tim-agent) v/.test(l) && !/^Changes since/.test(l))
 		.join("\n")
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();

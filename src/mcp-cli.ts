@@ -10,12 +10,12 @@ import { isTrusted, loadUserSettings } from "./user-settings.ts";
 import { projectDir } from "./naming.ts";
 
 const USAGE = `usage:
-  tim-agent mcp add <server> [-l] [--env K=V] [--cwd DIR] [--exposure MODE] [--description TEXT] -- <command> [args...]
-  tim-agent mcp add <server> [-l] --url <url> [--header K=V] [--bearer-token-env-var NAME] [--oauth-client-id ID] ...
-  tim-agent mcp remove <server> [-l]
-  tim-agent mcp list [--json]
-  tim-agent mcp login <server> [--timeout SECONDS]
-  tim-agent mcp logout <server>
+  ta mcp add <server> [-l] [--env K=V] [--cwd DIR] [--exposure MODE] [--description TEXT] -- <command> [args...]
+  ta mcp add <server> [-l] --url <url> [--header K=V] [--bearer-token-env-var NAME] [--oauth-client-id ID] ...
+  ta mcp remove <server> [-l]
+  ta mcp list [--json]
+  ta mcp login <server> [--timeout SECONDS]
+  ta mcp logout <server>
 `;
 
 function file(local: boolean, env: NodeJS.ProcessEnv): string {

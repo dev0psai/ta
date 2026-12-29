@@ -2,7 +2,7 @@
 // in trusted projects), stdio and streamable-HTTP servers, tools exposed to the
 // model directly as mcp__<server>__<tool>. HTTP servers without an
 // Authorization header can sign in with OAuth in the browser (mcp-oauth.ts).
-// `enabled: false` in mcp.json and /mcp off (tim-agent settings) skip a server.
+// `enabled: false` in mcp.json and /mcp off (ta's settings) skip a server.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -337,7 +337,7 @@ export class McpHub {
 		return this.specs.slice();
 	}
 
-	/** Turn a server on or off for tim-agent (the caller saves it). */
+	/** Turn a server on or off for ta (the caller saves it). */
 	setDisabled(name: string, off: boolean): void {
 		if (off) this.disabled.add(name);
 		else this.disabled.delete(name);

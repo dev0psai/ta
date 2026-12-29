@@ -4,8 +4,8 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 
 | Asset | For |
 |---|---|
-| `tim-agent-X.Y.Z.tgz` + `.sha256` | npm installs (`npm i -g ./tim-agent-X.Y.Z.tgz`), `tim-agent update` |
-| `ta-X.Y.Z-setup.exe` | Windows installer (NSIS, `tim-agent.nsi`) |
+| `ta-X.Y.Z.tgz` + `.sha256` | npm installs (`npm i -g ./ta-X.Y.Z.tgz`), `ta update` |
+| `ta-X.Y.Z-setup.exe` | Windows installer (NSIS, `ta.nsi`) |
 | commit + tag to `dev0psai/homebrew-ta` (and the old `dev0psai/homebrew-tim-agent`) | Homebrew tap, Windows installer for winget |
 
 ## Homebrew (macOS, Linux)
@@ -31,7 +31,7 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
   `tim-agent` one and `brew link --overwrite ta` hands it `ta` and `tim-agent`; nothing moves under
   running tabs. The `tim-agent` formula is uninstalled (and its taps untapped) once no process
   runs from `Cellar/tim-agent`: on that update, or by a later update or relaunch. The tarball keeps
-  the npm package name `tim-agent` (file names `tim-agent-X.Y.Z.tgz`).
+  the npm package name `ta` (file names `ta-X.Y.Z.tgz`; `tim-agent-X.Y.Z.tgz` up to 0.8.80).
 - The tarball is the npm package: `dist/` (built without comments), README, LICENSE,
   package.json and `npm-shrinkwrap.json` (no source, no notes, no secrets).
 - The formula (in the tap, not here) installs it with Homebrew's node:
@@ -63,7 +63,7 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
 
 ## Windows installer
 
-`tim-agent.nsi`, built and tested in the release's `installer` job: per-user install into
+`ta.nsi`, built and tested in the release's `installer` job: per-user install into
 `%LOCALAPPDATA%\Programs\ta` (an install made before the rename is updated in its old folder, found
 from the uninstall entry), needs Node.js 22+ (official MSI location), runs
 `npm install --global --prefix` there, adds the dir to the user PATH (edited in PowerShell:
@@ -72,27 +72,27 @@ Silent: `/S`; `/PATHVAR=<name>` (CI only) edits a scratch variable instead of PA
 
 ## winget
 
-Manifest `DevOpsAI.TimAgent` (publisher DevOpsAI, moniker `tim-agent`) in `winget/`, the same
+Manifest `DevOpsAI.ta` (publisher DevOpsAI, moniker `ta`) in `winget/`, the same
 layout as tsm's `DevOpsAI.tsm`: version, defaultLocale and installer files, schema 1.28.0. The
 installer URL is the GitHub Release asset in the public tap, so winget can download it while the
 source repo stays private.
 
 A new version: set `PackageVersion`, `DisplayVersion`, `InstallerUrl` and `InstallerSha256`
 (from `ta-X.Y.Z-setup.exe.sha256` in the tap's release), `winget validate --manifest
-packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsAI/TimAgent/X.Y.Z/`
-titled "New package: DevOpsAI.TimAgent version X.Y.Z" (or `wingetcreate` / `komac`).
+packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsAI/ta/X.Y.Z/`
+titled "New package: DevOpsAI.ta version X.Y.Z" (or `wingetcreate` / `komac`).
 After it is listed: `winget install tim-agent`.
 
 ## Going public: dev0psai/ta
 
 The public source repo is **dev0psai/ta** (created as dev0psai/tim-agent, renamed), private until the checks below are done. It
-started as one clean commit (no history: the old history in bikboy/tim-agent holds a personal
-email, a private IP in a deleted file, and machine/tab names in commit messages). bikboy/tim-agent
+started as one clean commit (no history: the old history in bikboy/ta (formerly bikboy/tim-agent) holds a personal
+email, a private IP in a deleted file, and machine/tab names in commit messages). bikboy/ta
 stays the working repo until the switch.
 
 Already done (both repos):
 - CI runners per repo: GitHub's runners unless the repo variable `SELF_HOSTED` is `true`
-  (bikboy/tim-agent only). Pull requests always run on GitHub's runners, so a fork's code never
+  (bikboy/ta only). Pull requests always run on GitHub's runners, so a fork's code never
   reaches a self-hosted machine. dev0psai/ta's first CI run: all green on GitHub's runners
   (Linux, Windows, macOS; Node 22 and 24).
 - Package check, gitleaks, `npm audit`, signatures, OSV; the private-word list comes from the
@@ -113,7 +113,7 @@ Before making it public:
 Switching releases over (after it is public):
 1. `TAP_TA_DEPLOY_KEY` (and `TAP_DEPLOY_KEY` while the old tap gets releases) secrets on dev0psai/ta, `PRIVATE_WORDS` is set.
 2. `REPO` in `src/update.ts` -> `dev0psai/ta`: update checks then work anonymously, no `gh`.
-3. Release vX.Y.Z from dev0psai/ta; bikboy/tim-agent's last release points users at it
+3. Release vX.Y.Z from dev0psai/ta; bikboy/ta's last release points users at it
    (old installs keep updating through the tap: brew, or `tim-agent update`, which reads REPO).
-4. Archive bikboy/tim-agent (stays private) and remove its runners.
+4. Archive bikboy/ta (stays private) and remove its runners.
 5. homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).
