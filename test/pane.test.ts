@@ -54,7 +54,7 @@ test("herdr: lists the session files pi panes have open", { skip: !posix }, asyn
 
 test("resume: a session open in another agent is refused; TA_FORCE overrides", { skip: !posix }, async () => {
 	const { dir, id, file } = agentDir();
-	const env = { ...process.env, TA_PI_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "", HERDR_SOCKET_PATH: sock, HERDR_ENV: "", TA_FORCE: "" };
+	const env = { ...process.env, TA_AGENT_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "", HERDR_SOCKET_PATH: sock, HERDR_ENV: "", TA_FORCE: "" };
 	piPaths = [file];
 	await assert.rejects(Runtime.create({ cwd: dir, session: id.slice(0, 8), env }), /open in another agent \(herdr pane w1:p1\)/);
 	piPaths = ["/elsewhere.jsonl"];

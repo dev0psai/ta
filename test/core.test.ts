@@ -157,11 +157,11 @@ test("pi defaults: litellm/x -> x, other providers keep provider/x, thinking lev
 	const { piDefaults } = await import("../src/settings.ts");
 	const dir = mkdtempSync(join(tmpdir(), "ta-def-"));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "litellm", defaultModel: "litellm/qwen-auto", defaultThinkingLevel: "medium" }));
-	assert.deepEqual(piDefaults({ TA_PI_DIR: dir }), { model: "qwen-auto", thinking: "medium" });
+	assert.deepEqual(piDefaults({ TA_AGENT_DIR: dir }), { model: "qwen-auto", thinking: "medium" });
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultModel: "anthropic/claude-x" }));
-	assert.equal(piDefaults({ TA_PI_DIR: dir }).model, "anthropic/claude-x");
+	assert.equal(piDefaults({ TA_AGENT_DIR: dir }).model, "anthropic/claude-x");
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: "minimax", defaultModel: "MiniMax-M3" }));
-	assert.equal(piDefaults({ TA_PI_DIR: dir }).model, "minimax/MiniMax-M3");
+	assert.equal(piDefaults({ TA_AGENT_DIR: dir }).model, "minimax/MiniMax-M3");
 });
 
 test("catalog: every supported provider, refs as provider/model, unknown provider prefix is a litellm alias", async () => {
@@ -193,7 +193,7 @@ test("thinking: Shift+Tab cycles the model's supported levels and wraps", async 
 	const { Runtime } = await import("../src/run.ts");
 	const dir = mkdtempSync(join(tmpdir(), "ta-think-"));
 	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: "http://127.0.0.1:9/v1", apiKey: "x", models: [{ id: "r", reasoning: true, contextWindow: 1000 }, { id: "plain", reasoning: false, contextWindow: 1000 }] } } }));
-	const env = { ...process.env, TA_PI_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_AGENTS_MD: join(dir, "none") };
+	const env = { ...process.env, TA_AGENT_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_AGENTS_MD: join(dir, "none") };
 	const rt = new Runtime({ cwd: dir, model: "r", thinking: "off", env });
 	const levels = rt.thinkingLevels();
 	assert.deepEqual(levels, ["off", "minimal", "low", "medium", "high"]);

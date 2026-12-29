@@ -65,7 +65,7 @@ test("rules: staleContextFiles finds new and edited files only", () => {
 test("rules: a resumed session gets new rules once, persisted as a system update", () => {
 	const { agent, proj, own } = layout();
 	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: "http://127.0.0.1:9/v1", apiKey: "x", models: [{ id: "small", contextWindow: 10000 }] } } }));
-	const env = { ...process.env, TA_PI_DIR: agent, TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_AGENTS_MD: own };
+	const env = { ...process.env, TA_AGENT_DIR: agent, TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_AGENTS_MD: own };
 	writeFileSync(join(agent, "AGENTS.md"), "RULE-ONE");
 	const first = new Runtime({ cwd: proj, model: "small", env });
 	(first as unknown as { persist(): void }).persist(); // write the system prompt, as a first turn would

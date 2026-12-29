@@ -38,12 +38,18 @@ export const LEGACY_NAMES: Record<string, string> = {
 export function mapEnv(env: NodeJS.ProcessEnv = process.env): string[] {
 	const mapped: string[] = [];
 	const legacy = Object.fromEntries(Object.entries(LEGACY_NAMES).map(([ta, old]) => [old, ta]));
+	// The data folder has several older names. The ta-specific ones win over the generic pi folder
+	// name: an inherited PI_CODING_AGENT_DIR must not hide an explicit TIM_AGENT_PI_DIR.
+	if (!env.TA_AGENT_DIR) {
+		const dir = env.TIM_AGENT_AGENT_DIR || env.TIM_AGENT_PI_DIR || env.TA_PI_DIR || env.PI_CODING_AGENT_DIR;
+		if (dir) env.TA_AGENT_DIR = dir;
+	}
 	for (const [k, v] of Object.entries(env)) {
 		if (v === undefined) continue;
-		// A child's old variable is read as TA_* when that is not set.
+		// A child's old variable is read as TA_* when that is not set (the data folder is done above).
 		if (k.startsWith(OLD) && k.length > OLD.length) {
 			const ta = NEW + k.slice(OLD.length);
-			if (env[ta] === undefined && !ta.startsWith("TA_CURRENT_")) env[ta] = v;
+			if (env[ta] === undefined && !ta.startsWith("TA_CURRENT_") && ta !== "TA_AGENT_DIR" && ta !== "TA_PI_DIR") env[ta] = v;
 			continue;
 		}
 		if (legacy[k] && env[legacy[k]] === undefined) env[legacy[k]] = v;
@@ -96,13 +102,14 @@ export function listOld(home = homedir()): string[] {
 /**
  * ta's data folder (models.json, settings.json, sessions/, skills/, extensions/, themes/, prompts/,
  * mcp.json, auth.json, keybindings.json). In order:
- *   1. TA_AGENT_DIR (or the older TIM_AGENT_PI_DIR / PI_CODING_AGENT_DIR, and --agent-dir),
+ *   1. TA_AGENT_DIR (or the older PI_CODING_AGENT_DIR, and --agent-dir; TIM_AGENT_PI_DIR and
+ *      TIM_AGENT_AGENT_DIR become TA_AGENT_DIR at start, see mapEnv),
  *   2. ~/.pi/agent when it exists: a machine set up before ta had its own folder keeps it, and
  *      stays shared with other tools that use the same format,
  *   3. ~/.config/ta/agent (a new machine).
  */
 export function dataDir(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
-	const set = env.TA_AGENT_DIR || env.TA_PI_DIR || env.PI_CODING_AGENT_DIR;
+	const set = env.TA_AGENT_DIR || env.PI_CODING_AGENT_DIR;
 	if (set) return set;
 	const legacy = join(home, ".pi", "agent");
 	return existsSync(legacy) ? legacy : join(home, ".config", "ta", "agent");

@@ -67,7 +67,7 @@ before(async () => {
 		JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 10_000, maxTokens: 1000, reasoning: false }] } } }),
 	);
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { reserveTokens: 2000, keepRecentTokens: 1500 } }));
-	process.env.TA_PI_DIR = dir;
+	process.env.TA_AGENT_DIR = dir;
 	process.env.TA_HINDSIGHT = "0";
 });
 

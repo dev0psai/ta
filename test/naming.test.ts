@@ -19,6 +19,24 @@ test("old TIM_AGENT_* names are read as TA_* (TA_ wins) and still exported for c
 	assert.equal(env2.PI_CODING_AGENT_DIR, "/pi/agent", "still exported under the old name");
 });
 
+test("data folder: an explicit ta name beats an inherited PI_CODING_AGENT_DIR", () => {
+	// A ta shell exports PI_CODING_AGENT_DIR to its children (tsm, tests); a caller that sets
+	// TIM_AGENT_PI_DIR / TA_AGENT_DIR still gets its own folder.
+	for (const [k, v] of [["TIM_AGENT_PI_DIR", "/own"], ["TIM_AGENT_AGENT_DIR", "/own"], ["TA_PI_DIR", "/own"], ["TA_AGENT_DIR", "/own"]] as const) {
+		const env: NodeJS.ProcessEnv = { PI_CODING_AGENT_DIR: "/inherited", [k]: v };
+		mapEnv(env);
+		assert.equal(env.TA_AGENT_DIR, "/own", k);
+	}
+	// Only the inherited pi name: shared folder as before.
+	const only: NodeJS.ProcessEnv = { PI_CODING_AGENT_DIR: "/inherited" };
+	mapEnv(only);
+	assert.equal(only.TA_AGENT_DIR, "/inherited");
+	// TA_AGENT_DIR wins over every other spelling.
+	const both: NodeJS.ProcessEnv = { TA_AGENT_DIR: "/a", TIM_AGENT_PI_DIR: "/b", PI_CODING_AGENT_DIR: "/c" };
+	mapEnv(both);
+	assert.equal(both.TA_AGENT_DIR, "/a");
+});
+
 test("config folder: ~/.config/ta, created once from ~/.config/tim-agent (a copy; the old one stays)", () => {
 	const home = mkdtempSync(join(tmpdir(), "ta-home-"));
 	const old = join(home, ".config", "tim-agent");
