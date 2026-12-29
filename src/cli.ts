@@ -399,7 +399,7 @@ function packageCommand(argv: string[]): number | undefined {
 export function applyProcessFlags(args: Args, env: NodeJS.ProcessEnv = process.env): void {
 	// --agent-dir wins over every variable naming the data folder (and reaches child processes).
 	if (args.agentDir) env.TA_AGENT_DIR = env.PI_CODING_AGENT_DIR = resolve(args.agentDir.replace(/^~(?=$|\/)/, homedir()));
-	if (args.agentDir) delete env.TA_PI_DIR, delete env.TA_AGENT_DIR;
+	if (args.agentDir) delete env.TA_PI_DIR;
 	if (args.sessionDir) env.TA_SESSION_DIR = resolve(args.sessionDir.replace(/^~(?=$|\/)/, homedir()));
 	if (args.offline) env.PI_OFFLINE = "1";
 	if (args.approve !== undefined) env.TA_TRUST = args.approve ? "1" : "0";
@@ -422,7 +422,6 @@ async function main(argv: string[]): Promise<number> {
 	if (ad >= 0 && argv[ad + 1]) {
 		process.env.TA_AGENT_DIR = process.env.PI_CODING_AGENT_DIR = resolve(argv[ad + 1].replace(/^~(?=$|\/)/, homedir()));
 		delete process.env.TA_PI_DIR;
-		delete process.env.TA_AGENT_DIR;
 		argv = [...argv.slice(0, ad), ...argv.slice(ad + 2)];
 	}
 	const pc = packageCommand(argv);

@@ -45,7 +45,7 @@ before(async () => {
 		join(dir, "models.json"),
 		JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 100_000, maxTokens: 1000, reasoning: false }] } } }),
 	);
-	process.env.TA_PI_DIR = dir;
+	process.env.TA_AGENT_DIR = dir;
 	process.env.TA_HINDSIGHT = "0";
 	process.env.TA_PLUGINS = "";
 });

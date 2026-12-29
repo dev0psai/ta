@@ -38,7 +38,7 @@ before(async () => {
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	const dir = mkdtempSync(join(tmpdir(), "ta-confirm-"));
 	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, apiKey: "t", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 100000, maxTokens: 1000 }] } } }));
-	Object.assign(process.env, { TA_PI_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "" });
+	Object.assign(process.env, { TA_AGENT_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "" });
 });
 after(() => server.close());
 

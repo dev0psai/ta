@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.1
+
+- **Data folder precedence fixed:** an inherited `PI_CODING_AGENT_DIR` (ta exports it to its
+  children) no longer beats an explicit `TIM_AGENT_PI_DIR` / `TA_AGENT_DIR`. Order at start:
+  `TA_AGENT_DIR` > `TIM_AGENT_AGENT_DIR` > `TIM_AGENT_PI_DIR` > `TA_PI_DIR` > `PI_CODING_AGENT_DIR`.
+  Found by p249 (tsm's e2e tests talked to the real model).
+- `--agent-dir` no longer deletes the value it sets (0.9.0 regression).
+
 ## 0.9.0
 
 Rename cleanup. ta was called tim-agent until 0.8.75; this release drops what was kept for that

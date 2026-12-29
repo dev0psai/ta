@@ -89,7 +89,7 @@ test("prompt: first vs update, optional focus", () => {
 test("settings: pi settings.json, per-model overrides, env wins", () => {
 	const dir = mkdtempSync(join(tmpdir(), "ta-set-"));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 9000, modelOverrides: { "litellm/qwen-auto": { reserveTokens: 40960 }, "gemma-fast": { reserveTokens: 15000 } } } }));
-	const env = { TA_PI_DIR: dir } as NodeJS.ProcessEnv;
+	const env = { TA_AGENT_DIR: dir } as NodeJS.ProcessEnv;
 	assert.deepEqual(compactionSettings("litellm", "main", env), { enabled: true, reserveTokens: 16384, keepRecentTokens: 9000 });
 	assert.equal(compactionSettings("litellm", "qwen-auto", env).reserveTokens, 40960);
 	assert.equal(compactionSettings("litellm", "gemma-fast", env).reserveTokens, 15000);
