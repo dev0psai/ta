@@ -178,18 +178,8 @@ jobs:
           got=$(node -p "require('$g/node_modules/@earendil-works/pi-codemode/package.json').version")
           [ "$want" = "$got" ] || { echo "::error::pi-codemode $got, shrinkwrap pins $want"; exit 1; }
           "$pre/bin/ta" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
-          "$pre/bin/tim-agent" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"   # the old command name still works
-          # The update from the previous release's package name: an existing tim-agent install takes
-          # the renamed package (npm needs --force to hand over the ta/tim-agent links).
-          old="$RUNNER_TEMP/rename-check"; rm -rf "$old"
-          prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
-          if [ -n "$prev" ] && GH_TOKEN="${{ github.token }}" gh release download "$prev" -R "${{ github.repository }}" -p 'tim-agent-*.tgz' -D "$old/dl" 2>/dev/null; then
-            npm i -g --prefix "$old" "$old"/dl/tim-agent-*.tgz --no-audit --no-fund --ignore-scripts >/dev/null
-            npm i -g --prefix "$old" "./$f" --no-audit --no-fund --ignore-scripts --force >/dev/null
-            "$old/bin/ta" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
-            "$old/bin/tim-agent" --version | grep -qx "ta ${{ needs.verify.outputs.version }}"
-            echo "update from $prev (package tim-agent) to ${{ needs.verify.outputs.name }}: ok"
-          fi
+          # ta 0.9.0 dropped the tim-agent command: only ta is installed.
+          test ! -e "$pre/bin/tim-agent"
           sha256sum "$f" > "$f.sha256"
       - name: security check of the tarball (it is public through the brew tap)
         env:
