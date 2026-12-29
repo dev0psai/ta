@@ -5,7 +5,7 @@ Every release (tag `vX.Y.Z`, `.github/workflows/release.yml`) publishes:
 | Asset | For |
 |---|---|
 | `tim-agent-X.Y.Z.tgz` + `.sha256` | npm installs (`npm i -g ./tim-agent-X.Y.Z.tgz`), `tim-agent update` |
-| `tim-agent-X.Y.Z-setup.exe` | Windows installer (NSIS, `tim-agent.nsi`) |
+| `ta-X.Y.Z-setup.exe` | Windows installer (NSIS, `tim-agent.nsi`) |
 | commit + tag to `dev0psai/homebrew-ta` (and the old `dev0psai/homebrew-tim-agent`) | Homebrew tap, Windows installer for winget |
 
 ## Homebrew (macOS, Linux)
@@ -19,7 +19,7 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
 `raw.githubusercontent.com` address in the tap.
 
 - The tap is `dev0psai/homebrew-ta`, formula `ta` (renamed from tim-agent in 0.8.76).
-- The publish job's tap step copies the new tarball (+ `.sha256`) and `windows/tim-agent-X.Y.Z-setup.exe`
+- The publish job's tap step copies the new tarball (+ `.sha256`) and `windows/ta-X.Y.Z-setup.exe`
   into the tap, rewrites the formula's `url` and `sha256` (the version comes from the file name),
   keeps the last 3 versions on main and pushes, then pushes tag `vX.Y.Z`: the tap's own workflow
   turns it into a GitHub Release with the installer, a permanent URL for winget. Each tap has its
@@ -78,7 +78,7 @@ installer URL is the GitHub Release asset in the public tap, so winget can downl
 source repo stays private.
 
 A new version: set `PackageVersion`, `DisplayVersion`, `InstallerUrl` and `InstallerSha256`
-(from `tim-agent-X.Y.Z-setup.exe.sha256` in the tap's release), `winget validate --manifest
+(from `ta-X.Y.Z-setup.exe.sha256` in the tap's release), `winget validate --manifest
 packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsAI/TimAgent/X.Y.Z/`
 titled "New package: DevOpsAI.TimAgent version X.Y.Z" (or `wingetcreate` / `komac`).
 After it is listed: `winget install tim-agent`.

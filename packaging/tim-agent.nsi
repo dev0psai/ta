@@ -12,7 +12,7 @@ Unicode true
 !endif
 
 Name "ta ${VERSION}"
-OutFile "tim-agent-${VERSION}-setup.exe"
+OutFile "ta-${VERSION}-setup.exe"
 ; New installs: Programs\ta. An install made before the rename (Programs\tim-agent) is updated in
 ; place: .onInit takes its folder from the uninstall entry (key name kept: "tim-agent"). Entries
 ; before 0.8.76 have no InstallLocation, only UninstallString = <folder>\uninstall.exe.

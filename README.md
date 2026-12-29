@@ -67,7 +67,7 @@ forces OSC 7501 status on/off, `TA_PI_DIR` points at another agent directory,
 brew install dev0psai/ta/ta                   # macOS / Linux (Homebrew tap)
 ```
 
-Windows: `tim-agent-X.Y.Z-setup.exe` from https://github.com/dev0psai/homebrew-ta/releases
+Windows: `ta-X.Y.Z-setup.exe` from https://github.com/dev0psai/homebrew-ta/releases
 (needs Node.js 22+ from the official installer); `winget install ta` once the package is
 listed. Updates: `ta update`, or `/update` in a session.
 

@@ -100,7 +100,7 @@ jobs:
           # want the .exe there), not from packaging\ where the script is.
           & $mk /NOCD /DVERSION=${{ needs.verify.outputs.version }} /DTGZ=tim-agent-${{ needs.verify.outputs.version }}.tgz packaging\tim-agent.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
-          if (-not (Test-Path "tim-agent-${{ needs.verify.outputs.version }}-setup.exe")) { throw "setup.exe missing" }
+          if (-not (Test-Path "ta-${{ needs.verify.outputs.version }}-setup.exe")) { throw "setup.exe missing" }
       # Installs and uninstalls for real, but on a scratch PATH variable (TaTestPath), so the
       # check covers the PATH code without touching the runner's PATH. The variable starts
       # longer than NSIS's 1024-char strings (a test machine lost its PATH to that in the first build).
@@ -112,7 +112,7 @@ jobs:
           $long = ((1..60) | ForEach-Object { "C:\scratch\entry$_" }) -join ";"
           [Environment]::SetEnvironmentVariable("TaTestPath", $long, "User")
           try {
-            $p = Start-Process -FilePath ".\tim-agent-${{ needs.verify.outputs.version }}-setup.exe" -ArgumentList "/S", "/PATHVAR=TaTestPath", "/D=$dir" -Wait -PassThru
+            $p = Start-Process -FilePath ".\ta-${{ needs.verify.outputs.version }}-setup.exe" -ArgumentList "/S", "/PATHVAR=TaTestPath", "/D=$dir" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "installer exit $($p.ExitCode)" }
             $after = [Environment]::GetEnvironmentVariable("TaTestPath", "User")
             if ($after -ne "$long;$dir") { throw "PATH after install is wrong: $($after.Length) chars, ends with: $($after.Substring([Math]::Max(0, $after.Length - 120)))" }
@@ -138,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: tim-agent-${{ needs.verify.outputs.version }}-setup.exe
+          path: ta-${{ needs.verify.outputs.version }}-setup.exe
 
   publish:
     needs: [verify, test, installer]
@@ -219,7 +219,7 @@ jobs:
             echo "ta update                                   # a host that has ta (or /update in a session)"
             echo '```'
             echo
-            echo "Windows: tim-agent-${{ needs.verify.outputs.version }}-setup.exe (needs Node.js 22+), also in"
+            echo "Windows: ta-${{ needs.verify.outputs.version }}-setup.exe (needs Node.js 22+), also in"
             echo "https://github.com/dev0psai/homebrew-ta/releases (winget points there)."
           } > notes.md
       - name: create release
@@ -228,7 +228,7 @@ jobs:
         run: |
           set -euo pipefail
           f=tim-agent-${{ needs.verify.outputs.version }}.tgz
-          setup=tim-agent-${{ needs.verify.outputs.version }}-setup.exe
+          setup=ta-${{ needs.verify.outputs.version }}-setup.exe
           gh run download "$GITHUB_RUN_ID" -n windows-installer -D "$RUNNER_TEMP/artifacts" -R "${{ github.repository }}"
           cp "$RUNNER_TEMP/artifacts/$setup" .
           navargs="$f $f.sha256 $setup"
@@ -252,7 +252,7 @@ jobs:
           set -euo pipefail
           v=${{ needs.verify.outputs.version }}
           f=tim-agent-$v.tgz
-          setup=tim-agent-$v-setup.exe
+          setup=ta-$v-setup.exe
           sha=$(cut -d' ' -f1 "$f.sha256")
           publish() { # <repo> <formula file> <deploy key>
             local repo=$1 formula=$2 keyval=$3
@@ -273,7 +273,9 @@ jobs:
             grep -q "sha256 \"$sha\"" "$tap/Formula/$formula"
             # main keeps the last 3 versions (older ones stay in the tap's GitHub Releases).
             (cd "$tap" && ls tim-agent-*.tgz | sort -V | head -n -3 | while read -r old; do git rm -q "$old" "$old.sha256" 2>/dev/null || git rm -q "$old"; done)
-            (cd "$tap/windows" && ls tim-agent-*-setup.exe 2>/dev/null | sort -V | head -n -3 | while read -r old; do git rm -q "$old" "$old.sha256" 2>/dev/null || git rm -q "$old"; done)
+            # Installers: ta-X.Y.Z-setup.exe (and the older tim-agent-X.Y.Z-setup.exe); keep the 3 newest
+            # versions whatever the name, remove the rest with their .sha256 (when there is one).
+            (cd "$tap/windows" && for f in ta-*-setup.exe tim-agent-*-setup.exe; do [ -f "$f" ] && echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)-setup\.exe$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
             (
               cd "$tap"
               git add -A
