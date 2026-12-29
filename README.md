@@ -37,6 +37,26 @@ ta                                            # start (full-screen UI)
   Hindsight long-term memory, and status for terminal session managers (tsm, herdr). All are off
   unless configured.
 
+## A session
+
+```text
+ ❯ fix the bug in math.ts and run node test.ts
+ Fixing the math bug and running the tests — first inspecting the repo.
+ ● bash ls -la; cat math.ts test.ts ...
+ │ export function add(a: number, b: number) {
+ │   return a - b;
+ │ }
+ │ if (add(2, 3) !== 5) throw new Error("add is wrong");
+ ● edit /tmp/demo/math.ts · 0.0s
+ │ -  return a - b;
+ │ +  return a + b;
+ ● bash node test.ts · 0.2s
+ │ ok
+ Fixed math.ts: add was returning a - b, changed to a + b. Verified: node test.ts → ok
+```
+
+Releases and their notes: https://github.com/dev0psai/ta/releases
+
 ## Data folder
 
 ta keeps models, settings, sessions, skills, extensions, themes, prompts, MCP servers and logins in

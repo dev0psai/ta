@@ -226,8 +226,8 @@ jobs:
             echo "ta update                                   # a host that has ta (or /update in a session)"
             echo '```'
             echo
-            echo "Windows: ta-${{ needs.verify.outputs.version }}-setup.exe (needs Node.js 22+), also in"
-            echo "https://github.com/dev0psai/homebrew-ta/releases (winget points there)."
+            echo "Windows: ta-${{ needs.verify.outputs.version }}-setup.exe from this release (needs Node.js 22+),"
+            echo "or winget install DevOpsAI.ta once the manifest for this version is merged in winget-pkgs."
           } > notes.md
       - name: create release
         env:
