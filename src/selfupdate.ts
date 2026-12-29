@@ -7,7 +7,7 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -452,6 +452,28 @@ export interface UpdateResult {
 }
 
 /**
+ * The release tarball and its .sha256 into `dir`: anonymously over HTTPS from the public repo
+ * (no login needed), else through `gh` (a private repo, or GitHub's API limit reached).
+ * Tries ta-X.Y.Z.tgz, then the name before the package rename, tim-agent-X.Y.Z.tgz.
+ */
+export async function downloadRelease(tag: string, to: string, dir: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+	for (const name of PKG_NAMES) {
+		const file = `${name}-${to}.tgz`;
+		try {
+			for (const f of [file, `${file}.sha256`]) {
+				const r = await fetch(`https://github.com/${REPO}/releases/download/${tag}/${f}`, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
+				if (!r.ok) throw new Error(`HTTP ${r.status}`);
+				writeFileSync(join(dir, f), Buffer.from(await r.arrayBuffer()));
+			}
+			return;
+		} catch {
+			rmSync(join(dir, file), { force: true });
+		}
+	}
+	await run("gh", ["release", "download", tag, "-R", REPO, "-p", "ta-*.tgz", "-p", "ta-*.tgz.sha256", "-p", "tim-agent-*.tgz", "-p", "tim-agent-*.tgz.sha256", "-D", dir], { env });
+}
+
+/**
  * Install the latest release (or `force`: reinstall even when current).
  * Returns undefined when already up to date. Throws when it cannot fetch the release.
  */
@@ -459,7 +481,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 	const env = o.env ?? process.env;
 	const log = o.log ?? (() => {});
 	const tag = await latestRelease(env, undefined, undefined, true);
-	if (!tag) throw new Error("could not find the latest release (needs gh logged in with access to the repo)");
+	if (!tag) throw new Error(`could not find the latest release of ${REPO} (network, or GitHub's API limit: try again later or log in with gh)`);
 	const to = tag.replace(/^v/, "");
 	const found = allInstalls(env);
 	// Up to date only when every install on this machine is: the copy running can be current while
@@ -513,7 +535,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 	try {
 		log(`downloading ${tag}…`);
 		// ta-X.Y.Z.tgz since the package rename, tim-agent-X.Y.Z.tgz before.
-		await run("gh", ["release", "download", tag, "-R", REPO, "-p", "ta-*.tgz", "-p", "ta-*.tgz.sha256", "-p", "tim-agent-*.tgz", "-p", "tim-agent-*.tgz.sha256", "-D", dir]);
+		await downloadRelease(tag, to, dir, env);
 		const tgz = PKG_NAMES.map((n) => join(dir, `${n}-${to}.tgz`)).find((f) => existsSync(f)) ?? join(dir, `ta-${to}.tgz`);
 		if (!existsSync(tgz)) throw new Error(`release ${tag} has no ta-${to}.tgz`);
 		const newName = tarballPackageName(tgz) ?? PKG_NAMES[0];

@@ -3,7 +3,7 @@ name: release
 # Push a tag vX.Y.Z (matching package.json "version") to publish a GitHub
 # Release with an npm tarball. Hosts install it with:
 #   brew install dev0psai/ta/ta                 (public tap, updated by the publish job)
-#   gh release download vX.Y.Z -R bikboy/ta -p 'ta-*.tgz'
+#   gh release download vX.Y.Z -R dev0psai/ta -p 'ta-*.tgz'
 #   npm i -g ./ta-X.Y.Z.tgz
 on:
   push:

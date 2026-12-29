@@ -110,10 +110,9 @@ Before making it public:
    deletion, linear history; release tags `v*` only by maintainers; secret scanning with push
    protection; private vulnerability reporting (`SECURITY.md`).
 
-Switching releases over (after it is public):
-1. `TAP_TA_DEPLOY_KEY` (and `TAP_DEPLOY_KEY` while the old tap gets releases) secrets on dev0psai/ta, `PRIVATE_WORDS` is set.
-2. `REPO` in `src/update.ts` -> `dev0psai/ta`: update checks then work anonymously, no `gh`.
-3. Release vX.Y.Z from dev0psai/ta; bikboy/ta's last release points users at it
-   (old installs keep updating through the tap: brew, or `tim-agent update`, which reads REPO).
-4. Archive bikboy/ta (stays private) and remove its runners.
-5. homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).
+Releases (since 0.8.83) come from the public dev0psai/ta: `ta update` and the update check read
+it anonymously over HTTPS (no `gh` needed; `gh` is the fallback when GitHub's anonymous API limit
+is reached). The secrets there: `PRIVATE_WORDS`, and one deploy key per tap (`TAP_TA_DEPLOY_KEY`,
+`TAP_DEPLOY_KEY`). The private bikboy/ta (formerly bikboy/tim-agent) made its last release, 0.8.83,
+so installs on older code (which read releases there) reach the version that reads dev0psai/ta.
+homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).
