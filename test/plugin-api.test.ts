@@ -90,3 +90,50 @@ test("session: context_edit with { content } replacement (pi form) and projectio
 	assert.equal(s.getLeafEntry()!.type, "context_edit");
 	assert.equal((s.getEntry(a) as { id: string }).id, a);
 });
+
+test("plugin API: pi 1.10 UI pieces (title, working message, thinking label, tools expanded, paste, themes, pending)", async () => {
+	const seen: string[] = [];
+	let expanded = false;
+	const h = new PiExtensionHost({
+		cwd: "/tmp",
+		mode: "tui",
+		isIdle: () => true,
+		hasPendingMessages: () => true,
+		session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] },
+		ui: { notify: () => {} },
+	} as never);
+	Object.assign(h.rt, {
+		setTitle: (t: string) => seen.push(`title:${t}`),
+		setWorkingMessage: (m?: string) => seen.push(`working:${m ?? ""}`),
+		setWorkingVisible: (v: boolean) => seen.push(`visible:${v}`),
+		setHiddenThinkingLabel: (l?: string) => seen.push(`label:${l ?? ""}`),
+		getToolsExpanded: () => expanded,
+		setToolsExpanded: (v: boolean) => (expanded = v),
+		pasteToEditor: (t: string) => seen.push(`paste:${t}`),
+	});
+	let themes: Array<{ name: string }> = [];
+	let pending: boolean | undefined;
+	await load(
+		h,
+		`export default function (pi) {
+			pi.on("session_start", async (_e, ctx) => {
+				ctx.ui.setTitle("ta: demo");
+				ctx.ui.setWorkingMessage("indexing");
+				ctx.ui.setWorkingMessage();
+				ctx.ui.setWorkingVisible(false);
+				ctx.ui.setHiddenThinkingLabel("pondering");
+				ctx.ui.setToolsExpanded(!ctx.ui.getToolsExpanded());
+				ctx.ui.pasteToEditor("long text");
+				globalThis.__themes = ctx.ui.getAllThemes();
+				globalThis.__pending = ctx.hasPendingMessages();
+			});
+		}`,
+	);
+	await h.emit("session_start", { reason: "startup" });
+	themes = (globalThis as { __themes?: Array<{ name: string }> }).__themes ?? [];
+	pending = (globalThis as { __pending?: boolean }).__pending;
+	assert.deepEqual(seen, ["title:ta: demo", "working:indexing", "working:", "visible:false", "label:pondering", "paste:long text"]);
+	assert.equal(expanded, true);
+	assert.ok(themes.some((t) => t.name === "ta") && themes.some((t) => t.name === "dark"), JSON.stringify(themes));
+	assert.equal(pending, true);
+});
