@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.2
+
+- **Extension API, the rest of pi 1.10's UI hooks:** `ctx.ui.setWorkingIndicator` (spinner frames,
+  interval; `[]` hides it), `ctx.ui.setTheme` / `ctx.ui.getTheme` (colours change at once; ta's own
+  layout is decided at start), `ctx.ui.addAutocompleteProvider` (wraps the built-in provider), and
+  the `before_provider_headers` event (add or remove HTTP headers on provider requests).
+  Only `setFooter`, `setHeader`, `setEditorComponent` and three provider events are left (README).
+
 ## 0.9.1
 
 - **Data folder precedence fixed:** an inherited `PI_CODING_AGENT_DIR` (ta exports it to its

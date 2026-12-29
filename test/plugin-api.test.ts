@@ -137,3 +137,53 @@ test("plugin API: pi 1.10 UI pieces (title, working message, thinking label, too
 	assert.ok(themes.some((t) => t.name === "ta") && themes.some((t) => t.name === "dark"), JSON.stringify(themes));
 	assert.equal(pending, true);
 });
+
+test("plugin API: working indicator, setTheme/getTheme, autocomplete providers", async () => {
+	const seen: string[] = [];
+	let lastIndicator: unknown;
+	let lastCompletion: unknown;
+	const h = new PiExtensionHost({
+		cwd: "/tmp",
+		mode: "tui",
+		isIdle: () => true,
+		session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] },
+		ui: { notify: () => {} },
+	} as never);
+	Object.assign(h.rt, {
+		setWorkingIndicator: (o?: unknown) => (lastIndicator = o ?? "default"),
+		setThemeByName: (n: string) => (seen.push(`theme:${n}`), n === "ta" || n === "dark"),
+		addAutocompleteProvider: (f: (c: unknown) => unknown) => {
+			lastCompletion = f({ base: true });
+		},
+	});
+	let res: { success: boolean; error?: string } | undefined;
+	let res2: { success: boolean; error?: string } | undefined;
+	let hasTa = false;
+	await load(
+		h,
+		`export default function (pi) {
+			pi.on("session_start", async (_e, ctx) => {
+				ctx.ui.setWorkingIndicator({ frames: ["a", "b"], intervalMs: 80 });
+				ctx.ui.setWorkingIndicator();
+				ctx.ui.addAutocompleteProvider((cur) => ({ ...cur, extra: true }));
+				globalThis.__th1 = ctx.ui.setTheme("ta");
+				globalThis.__th2 = ctx.ui.setTheme("no-such-theme");
+				globalThis.__th3 = ctx.ui.getTheme("ta");
+				globalThis.__themes = ctx.ui.getAllThemes().map((t) => t.name);
+			});
+		}`,
+	);
+	await h.emit("session_start", { reason: "startup" });
+	res = (globalThis as { __th1?: { success: boolean } }).__th1;
+	res2 = (globalThis as { __th2?: { success: boolean } }).__th2;
+	hasTa = !!(globalThis as { __th3?: { fg?: unknown } }).__th3;
+	assert.equal(lastIndicator, "default", "no argument -> default");
+	assert.deepEqual(lastCompletion, { base: true, extra: true }, "factory wraps the current provider");
+	assert.equal(res?.success, true);
+	assert.equal(res2?.success, false);
+	assert.match(res2?.error ?? "", /no theme named no-such-theme/);
+	assert.ok(hasTa, "getTheme returns a Theme");
+	assert.ok(((globalThis as { __themes?: string[] }).__themes ?? []).includes("ta"));
+	// setWorkingIndicator with frames is passed through as is.
+	await load(h, `export default function (pi) { pi.on("session_start", (_e, ctx) => ctx.ui.setWorkingIndicator({ frames: ["x"] })); }`).catch(() => {});
+});

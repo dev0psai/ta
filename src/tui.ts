@@ -67,7 +67,7 @@ import { matchPatterns } from "./args.ts";
 import { availablePlugins, pluginSpecs, resolvePlugin, savePluginSpecs } from "./pi-ext.ts";
 import { Runtime, type RunOptions } from "./run.ts";
 import { mermaidMode, renderMermaid } from "./mermaid.ts";
-import { getTheme } from "./theme.ts";
+import { getTheme, themeByName } from "./theme.ts";
 import { checkUpdate, compareVersions, latestRelease, REPO, runningPackage, watchUpdates } from "./update.ts";
 import { expandAttachments, imageBlock, type ImageBlock } from "./attach.ts";
 import { ensurePngTranscoder } from "./imgconv.ts";
@@ -656,6 +656,9 @@ export async function runTui(
 	let thinkingLabel: string | undefined;
 	let workingMessage: string | undefined;
 	let workingVisible = true;
+	// ctx.ui.setWorkingIndicator: spinner frames/interval (undefined = default, [] = hidden).
+	let indicator: { frames?: string[]; intervalMs?: number } | undefined;
+	let indicatorSet = false;
 	// While a tool runs: elapsed time and the last output lines, redrawn every second
 	// and on new output, so a long command visibly makes progress (or visibly doesn't).
 	const drawRunning = (tb: { box: Text; label: string; start: number; live: string }) => {
@@ -707,7 +710,9 @@ export async function runTui(
 		if (!workingVisible) return;
 		msg = workingMessage ?? msg;
 		if (loader) return loader.setMessage(msg);
-		loader = new Loader(tui, (s) => th.fg("accent", s), (s) => th.fg("muted", s), msg, SPINNER);
+		const ind = !indicatorSet ? SPINNER : indicator && indicator.frames?.length ? indicator : undefined;
+		if (indicatorSet && (!indicator || !indicator.frames?.length)) return;
+		loader = new Loader(tui, (s) => th.fg("accent", s), (s) => th.fg("muted", s), msg, ind as typeof SPINNER);
 		status.addChild(loader);
 		loader.start();
 	};
@@ -973,6 +978,26 @@ export async function runTui(
 			},
 			getToolsExpanded: () => expandTools,
 			setToolsExpanded: (v: boolean) => setToolsExpanded(v),
+			setWorkingIndicator: (options?: { frames?: string[]; intervalMs?: number }) => {
+				indicatorSet = options !== undefined;
+				indicator = options ? { frames: options.frames, intervalMs: options.intervalMs } : undefined;
+				const ind = !indicatorSet ? SPINNER : indicator && indicator.frames?.length ? indicator : undefined;
+				if (indicatorSet && (!indicator || !indicator.frames?.length)) stopLoader(); // frames: [] hides it
+				else loader?.setIndicator(ind as never);
+				tui.requestRender();
+			},
+			setThemeByName: (name: string) => {
+				const t = themeByName(name);
+				if (!t) return false;
+				// Same Theme object every component holds: swap its colours in place.
+				th.apply(t.json, t.name, t.source);
+				tui.requestRender(true);
+				return true;
+			},
+			addAutocompleteProvider: (factory: (current: unknown) => unknown) => {
+				completionFactories.push(factory);
+				setupCompletion();
+			},
 			setWidget: (key: string, lines: string[] | undefined) => {
 				const old = widgets.get(key);
 				if (old) widgetBox.removeChild(old);
@@ -1029,9 +1054,8 @@ export async function runTui(
 		});
 	};
 
-	const setupCompletion = () =>
-		editor.setAutocompleteProvider(
-			new CombinedAutocompleteProvider(
+	const baseCompletion = (): unknown =>
+		new CombinedAutocompleteProvider(
 				[
 					...modelCommands(COMMANDS, () => rt.modelIds(), () => rt.modelId),
 					...[...(rt.plugins?.commands.values() ?? [])].map((c) => ({ name: c.name, description: (c.description ?? "").slice(0, 80) })),
@@ -1039,8 +1063,20 @@ export async function runTui(
 					...rt.templates.filter((t) => !COMMANDS.some((c) => c.name === t.name)).map((t) => ({ name: t.name, description: t.description.slice(0, 80), argumentHint: t.argumentHint })),
 				],
 				opts.cwd,
-			),
-		);
+			);
+
+	// Plugins stack on top of the built-in provider (ctx.ui.addAutocompleteProvider).
+	const completionFactories: Array<(current: unknown) => unknown> = [];
+	const setupCompletion = () => {
+		let cur = baseCompletion();
+		for (const f of completionFactories) {
+			try {
+				const next = f(cur);
+				if (next) cur = next;
+			} catch {}
+		}
+		editor.setAutocompleteProvider(cur as never);
+	};
 
 	// Show the tail of a resumed conversation.
 	/**

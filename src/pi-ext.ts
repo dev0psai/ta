@@ -34,7 +34,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn as spawnChild } from "node:child_process";
 import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { getTheme, listThemes } from "./theme.ts";
+import { getTheme, listThemes, themeByName, Theme } from "./theme.ts";
 import { configDir } from "./user-settings.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
@@ -202,6 +202,10 @@ export interface HostRuntime {
 	setHiddenThinkingLabel?(label?: string): void;
 	getToolsExpanded?(): boolean;
 	setToolsExpanded?(expanded: boolean): void;
+	setWorkingIndicator?(options?: { frames?: string[]; intervalMs?: number }): void;
+	/** Switch the theme by name; returns false when there is no such theme. */
+	setThemeByName?(name: string): boolean;
+	addAutocompleteProvider?(factory: (current: unknown) => unknown): void;
 	hasPendingMessages?(): boolean;
 	// API pieces ta provides (all optional; missing ones throw a clear error).
 	appendEntry?(customType: string, data?: unknown): void;
@@ -278,6 +282,10 @@ export interface HostCtx {
 		getToolsExpanded(): boolean;
 		setToolsExpanded(expanded: boolean): void;
 		getAllThemes(): Array<{ name: string; path: string | undefined }>;
+		getTheme(name: string): Theme | undefined;
+		setTheme(theme: string | Theme): { success: boolean; error?: string };
+		setWorkingIndicator(options?: { frames?: string[]; intervalMs?: number }): void;
+		addAutocompleteProvider(factory: (current: unknown) => unknown): void;
 	};
 }
 /** A message a plugin injects for the model (before_agent_start result). */
@@ -470,6 +478,16 @@ export class PiExtensionHost {
 				getToolsExpanded: () => host.rt.getToolsExpanded?.() ?? false,
 				setToolsExpanded: (v) => host.rt.setToolsExpanded?.(v),
 				getAllThemes: () => listThemes(),
+				getTheme: (name) => themeByName(name),
+				setTheme: (theme) => {
+					const name = typeof theme === "string" ? theme : (theme as Theme | undefined)?.name;
+					if (!name) return { success: false, error: "no theme given" };
+					if (typeof theme !== "string" && !(theme instanceof Theme)) return { success: false, error: "use a theme name or a Theme from getTheme()" };
+					const ok = host.rt.setThemeByName?.(name) ?? false;
+					return ok ? { success: true } : { success: false, error: `no theme named ${name}` };
+				},
+				setWorkingIndicator: (options) => host.rt.setWorkingIndicator?.(options),
+				addAutocompleteProvider: (factory) => host.rt.addAutocompleteProvider?.(factory),
 			},
 		};
 	}
