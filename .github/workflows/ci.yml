@@ -20,7 +20,7 @@ jobs:
     # so code from a fork never reaches a self-hosted machine.
     runs-on: ${{ (vars.SELF_HOSTED == 'true' && github.event_name != 'pull_request') && fromJSON('["self-hosted","linux","ci"]') || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: gitleaks (full history)
@@ -61,7 +61,7 @@ jobs:
         node: [22, 24]
     runs-on: ${{ (vars.SELF_HOSTED == 'true' && github.event_name != 'pull_request') && fromJSON(format('["self-hosted","{0}","ci"]', matrix.os)) || format('{0}-latest', matrix.os == 'linux' && 'ubuntu' || matrix.os) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -79,7 +79,7 @@ jobs:
     if: vars.SELF_HOSTED != 'true' || github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
