@@ -10,13 +10,13 @@
     "pi",
     "llm"
   ],
-  "homepage": "https://github.com/dev0psai/tim-agent",
+  "homepage": "https://github.com/dev0psai/ta",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dev0psai/tim-agent.git"
+    "url": "git+https://github.com/dev0psai/ta.git"
   },
   "bugs": {
-    "url": "https://github.com/dev0psai/tim-agent/issues"
+    "url": "https://github.com/dev0psai/ta/issues"
   },
   "author": "Tim Bikbaev",
   "private": true,

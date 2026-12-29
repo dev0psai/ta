@@ -83,9 +83,9 @@ packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsA
 titled "New package: DevOpsAI.TimAgent version X.Y.Z" (or `wingetcreate` / `komac`).
 After it is listed: `winget install tim-agent`.
 
-## Going public: dev0psai/tim-agent
+## Going public: dev0psai/ta
 
-The public source repo is **dev0psai/tim-agent**, private until the checks below are done. It
+The public source repo is **dev0psai/ta** (created as dev0psai/tim-agent, renamed), private until the checks below are done. It
 started as one clean commit (no history: the old history in bikboy/tim-agent holds a personal
 email, a private IP in a deleted file, and machine/tab names in commit messages). bikboy/tim-agent
 stays the working repo until the switch.
@@ -93,7 +93,7 @@ stays the working repo until the switch.
 Already done (both repos):
 - CI runners per repo: GitHub's runners unless the repo variable `SELF_HOSTED` is `true`
   (bikboy/tim-agent only). Pull requests always run on GitHub's runners, so a fork's code never
-  reaches a self-hosted machine. dev0psai/tim-agent's first CI run: all green on GitHub's runners
+  reaches a self-hosted machine. dev0psai/ta's first CI run: all green on GitHub's runners
   (Linux, Windows, macOS; Node 22 and 24).
 - Package check, gitleaks, `npm audit`, signatures, OSV; the private-word list comes from the
   `PRIVATE_WORDS` secret, not from the public script.
@@ -104,16 +104,16 @@ Before making it public:
 1. Read the tree once more as a stranger (`git grep` for anything personal; README; packaging).
 2. Settings that work while private are set: workflow token read-only by default and unable to
    approve PRs; squash merges only; branches deleted after merge.
-3. Make it public: `gh repo edit dev0psai/tim-agent --visibility public --accept-visibility-change-consequences`.
+3. Make it public: `gh repo edit dev0psai/ta --visibility public --accept-visibility-change-consequences`.
 4. Right after, `scripts/public-repo-settings.sh` (free plan: only for public repos): CI on outside
    contributors' PRs waits for approval; main only through PRs with green CI, no force push or
    deletion, linear history; release tags `v*` only by maintainers; secret scanning with push
    protection; private vulnerability reporting (`SECURITY.md`).
 
 Switching releases over (after it is public):
-1. `TAP_DEPLOY_KEY` secret on dev0psai/tim-agent (the tap's deploy key), `PRIVATE_WORDS` is set.
-2. `REPO` in `src/update.ts` -> `dev0psai/tim-agent`: update checks then work anonymously, no `gh`.
-3. Release vX.Y.Z from dev0psai/tim-agent; bikboy/tim-agent's last release points users at it
+1. `TAP_TA_DEPLOY_KEY` (and `TAP_DEPLOY_KEY` while the old tap gets releases) secrets on dev0psai/ta, `PRIVATE_WORDS` is set.
+2. `REPO` in `src/update.ts` -> `dev0psai/ta`: update checks then work anonymously, no `gh`.
+3. Release vX.Y.Z from dev0psai/ta; bikboy/tim-agent's last release points users at it
    (old installs keep updating through the tap: brew, or `tim-agent update`, which reads REPO).
 4. Archive bikboy/tim-agent (stays private) and remove its runners.
 5. homebrew-core later: needs the public repo to be 30+ days old and 225+ stars (self-submitted).

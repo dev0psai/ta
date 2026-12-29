@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # GitHub settings for the public source repo. Run once right after it is made public: on the
 # org's free plan these are only available for public repos (403/422 while private).
-#   scripts/public-repo-settings.sh [owner/repo]     (default dev0psai/tim-agent; needs gh, admin)
+#   scripts/public-repo-settings.sh [owner/repo]     (default dev0psai/ta; needs gh, admin)
 set -euo pipefail
-R=${1:-dev0psai/tim-agent}
+R=${1:-dev0psai/ta}
 [ "$(gh api "repos/$R" -q .visibility)" = public ] || { echo "$R is not public yet" >&2; exit 1; }
 
 # 1. CI on pull requests from outside contributors waits for a maintainer's approval.

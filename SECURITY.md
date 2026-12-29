@@ -1,7 +1,7 @@
 # Security
 
 Report a vulnerability privately through GitHub: **Security → Report a vulnerability** on
-https://github.com/dev0psai/tim-agent (private vulnerability reporting). Please don't open a public
+https://github.com/dev0psai/ta (private vulnerability reporting). Please don't open a public
 issue for it. You should get an answer within a few days.
 
 Supported: the latest release. Releases are checked before they are published (secret scan of the
