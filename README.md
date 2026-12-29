@@ -252,14 +252,6 @@ ta has its own look by default (theme `ta`): a teal/amber palette, `❯` before 
 
 On start (and hourly while running) ta checks GitHub for a newer release. If one exists it prints one line with the install command and shows `↑ x.y.z` in the footer; each version is announced once per process. It reads the public release list (or, for a private fork, uses `gh` or `GH_TOKEN`/`GITHUB_TOKEN`); when GitHub cannot be reached it stays silent. The answer is cached for an hour in `~/.cache/ta/update.json`, shared by all tabs. Headless `-p` runs never print it. `TA_UPDATE_CHECK=0` turns it off.
 
-## Names
-
-ta was called tim-agent. The old names keep working: the `tim-agent` command (same program),
-`TIM_AGENT_*` variables (a `TA_*` variable wins when both are set), and `~/.config/tim-agent`
-(copied once to `~/.config/ta` on the first start; settings are also written back there while it
-exists, for tools that read it). ta still identifies itself as `tim-agent` to herdr and tsm and in
-its terminal status, so their pane detection is unchanged.
-
 ## Development
 
 ```bash
