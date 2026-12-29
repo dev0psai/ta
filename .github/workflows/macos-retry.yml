@@ -1,11 +1,11 @@
 name: macos-retry
 
 # GitHub's hosted macOS runners are sometimes all taken: the job then waits 15 minutes for a
-# runner and is cancelled before running anything. This reruns such a CI run (failed jobs
-# only), up to 3 times. A macOS job that ran and failed is NOT rerun: that is a real failure.
+# runner and is cancelled before running anything. This reruns such a macos run, up to 3 times.
+# A macOS job that ran and failed is NOT rerun: that is a real failure.
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [macos]
     types: [completed]
 
 permissions:
@@ -26,9 +26,8 @@ jobs:
           set -euo pipefail
           # The macOS job: cancelled, and no step ever ran (no runner was assigned).
           starved=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" -q '[.jobs[] | select(.name == "macos" and .conclusion == "cancelled" and ((.steps // []) | length) == 0)] | length')
-          others=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" -q '[.jobs[] | select(.name != "macos" and .conclusion == "failure")] | length')
-          echo "macos without a runner: $starved, other failed jobs: $others"
-          if [ "$starved" = 1 ] && [ "$others" = 0 ]; then
+          echo "macos without a runner: $starved"
+          if [ "$starved" = 1 ]; then
             sleep 600   # give the macOS pool time to free up
             gh run rerun "$RUN" -R "$REPO" --failed
             echo "rerun requested"
