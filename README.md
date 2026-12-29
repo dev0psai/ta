@@ -11,6 +11,8 @@ ta auth login                                 # sign in to a model provider
 ta                                            # start (full-screen UI)
 ```
 
+![ta fixing a bug in a small repo: it reads the files, edits math.js and runs the test](docs/demo.gif)
+
 ## What it does
 
 - **Full-screen UI** (default; `--tui-mode regular` for a plain line UI): scrollable transcript,
