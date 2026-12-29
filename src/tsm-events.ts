@@ -12,7 +12,7 @@
 // The terminal stays the source of truth: a prompt from the phone goes through
 // the same path as typing (it shows in the transcript), so the two never diverge.
 // Reconnects with backoff (tsm restarts hand panes over; the socket comes back).
-// Off with TIM_AGENT_TSM_EVENTS=0.
+// Off with TA_TSM_EVENTS=0.
 
 import net from "node:net";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
@@ -73,7 +73,7 @@ export class TsmEvents {
 		this.endpoint = env.TSM ?? "";
 		this.pane = env.TSM_PANE ?? "";
 		this.token = env.OSC7577_TOKEN ?? "";
-		this.enabled = !!this.endpoint && !!this.pane && !!this.token && env.TIM_AGENT_TSM_EVENTS !== "0";
+		this.enabled = !!this.endpoint && !!this.pane && !!this.token && env.TA_TSM_EVENTS !== "0";
 		if (this.enabled) this.connect();
 	}
 

@@ -72,8 +72,8 @@ export class TerminalReporter {
 		// A headless run started inside a pane (a bash tool call, a test, a
 		// script) inherits HERDR_PANE_ID but must not report into it: it would
 		// mark the parent idle mid-turn and replace its session token.
-		this.herdr = new HerdrReporter(mode === "tui" ? env : { ...env, TIM_AGENT_HERDR: "0" });
-		const forced = env.TIM_AGENT_PROGRAM_STATUS ?? env.PI_PROGRAM_STATUS;
+		this.herdr = new HerdrReporter(mode === "tui" ? env : { ...env, TA_HERDR: "0" });
+		const forced = env.TA_PROGRAM_STATUS ?? env.PI_PROGRAM_STATUS;
 		// herdr, Rex and hc all accept 7501; without a query round-trip we enable
 		// it under those terminals and on an explicit opt-in.
 		const known = env.HERDR_ENV === "1" || !!env.REX_BLOCK || !!env.HC_TERMINAL_ID || !!env.OSC7577_TOKEN;

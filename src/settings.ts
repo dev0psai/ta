@@ -1,7 +1,7 @@
 // Compaction settings from the data folder's settings.json, so every tool sharing it compacts at
 // the same points: `compaction.{enabled,reserveTokens,keepRecentTokens}` and
 // per-model `compaction.modelOverrides["litellm/<id>"]` (also matched by bare id,
-// as some overrides are written that way). TA_* (TIM_AGENT_*) env wins.
+// as some overrides are written that way). TA_* (TA_*) env wins.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,9 +27,9 @@ export function compactionSettings(provider: string, modelId: string, env: NodeJ
 		reserveTokens: num(o.reserveTokens, num(raw.reserveTokens, DEFAULTS.reserveTokens)),
 		keepRecentTokens: num(o.keepRecentTokens, num(raw.keepRecentTokens, DEFAULTS.keepRecentTokens)),
 	};
-	if (env.TIM_AGENT_COMPACTION === "0") s.enabled = false;
-	if (env.TIM_AGENT_RESERVE_TOKENS) s.reserveTokens = Number(env.TIM_AGENT_RESERVE_TOKENS);
-	if (env.TIM_AGENT_KEEP_RECENT_TOKENS) s.keepRecentTokens = Number(env.TIM_AGENT_KEEP_RECENT_TOKENS);
+	if (env.TA_COMPACTION === "0") s.enabled = false;
+	if (env.TA_RESERVE_TOKENS) s.reserveTokens = Number(env.TA_RESERVE_TOKENS);
+	if (env.TA_KEEP_RECENT_TOKENS) s.keepRecentTokens = Number(env.TA_KEEP_RECENT_TOKENS);
 	return s;
 }
 

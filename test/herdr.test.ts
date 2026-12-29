@@ -43,7 +43,7 @@ test("herdr reporter: ordered socket calls with session path and resume argv", {
 
 test("herdr reporter: off outside herdr", () => {
 	assert.equal(new HerdrReporter({}).enabled, false);
-	assert.equal(new HerdrReporter({ HERDR_ENV: "1", HERDR_SOCKET_PATH: "/x", HERDR_PANE_ID: "p", TIM_AGENT_HERDR: "0" }).enabled, false);
+	assert.equal(new HerdrReporter({ HERDR_ENV: "1", HERDR_SOCKET_PATH: "/x", HERDR_PANE_ID: "p", TA_HERDR: "0" }).enabled, false);
 });
 
 test("activity line: tool + command/path, relative to cwd, short", async () => {

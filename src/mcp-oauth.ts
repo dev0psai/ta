@@ -35,7 +35,7 @@ interface Stored {
 type Meta = { authorization_endpoint: string; token_endpoint: string; registration_endpoint?: string; code_challenge_methods_supported?: string[]; scopes_supported?: string[] };
 
 export function authFile(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_MCP_AUTH || join(configDir(env), "mcp-auth.json");
+	return env.TA_MCP_AUTH || join(configDir(env), "mcp-auth.json");
 }
 
 function loadAll(env: NodeJS.ProcessEnv): Record<string, Stored> {

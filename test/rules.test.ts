@@ -32,7 +32,7 @@ test("rules: pi global + own + APPEND_SYSTEM + every directory, pi's precedence"
 	writeFileSync(join(proj, "CLAUDE.md"), "PROJ-CLAUDE");
 	writeFileSync(join(sub, "AGENTS.md"), "SUB-AGENTS");
 	writeFileSync(join(sub, "AGENTS.override.md"), "SUB-OVERRIDE");
-	const texts = contextFiles(sub, agent, { TIM_AGENT_AGENTS_MD: own }).map((f) => f.text);
+	const texts = contextFiles(sub, agent, { TA_AGENTS_MD: own }).map((f) => f.text);
 	// Both global files: pi's no longer replaced by tim-agent's.
 	assert.deepEqual(texts.slice(0, 2), ["PI-GLOBAL", "TA-OWN"]);
 	// Project APPEND_SYSTEM.md wins over the agent dir's (not combined).
@@ -48,7 +48,7 @@ test("rules: the same file is loaded once (agent dir inside cwd chain, empty fil
 	const { agent, own } = layout();
 	writeFileSync(join(agent, "AGENTS.md"), "ONCE");
 	writeFileSync(own, "  \n");
-	const files = contextFiles(agent, agent, { TIM_AGENT_AGENTS_MD: own });
+	const files = contextFiles(agent, agent, { TA_AGENTS_MD: own });
 	assert.deepEqual(files.map((f) => f.text), ["ONCE"]);
 });
 
@@ -65,7 +65,7 @@ test("rules: staleContextFiles finds new and edited files only", () => {
 test("rules: a resumed session gets new rules once, persisted as a system update", () => {
 	const { agent, proj, own } = layout();
 	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: "http://127.0.0.1:9/v1", apiKey: "x", models: [{ id: "small", contextWindow: 10000 }] } } }));
-	const env = { ...process.env, TIM_AGENT_PI_DIR: agent, TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "", TIM_AGENT_AGENTS_MD: own };
+	const env = { ...process.env, TA_PI_DIR: agent, TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_AGENTS_MD: own };
 	writeFileSync(join(agent, "AGENTS.md"), "RULE-ONE");
 	const first = new Runtime({ cwd: proj, model: "small", env });
 	(first as unknown as { persist(): void }).persist(); // write the system prompt, as a first turn would

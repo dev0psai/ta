@@ -89,7 +89,7 @@ test("sessions: info, listing per folder, fork/clone copies, tree, export", () =
 });
 
 test("user settings, trust and saved key", () => {
-	const env = { TIM_AGENT_CONFIG_DIR: tmp() } as NodeJS.ProcessEnv;
+	const env = { TA_CONFIG_DIR: tmp() } as NodeJS.ProcessEnv;
 	assert.deepEqual(loadUserSettings(env), {});
 	saveUserSettings({ theme: "pi", scopedModels: ["main", "qwen-auto"] }, env);
 	saveUserSettings({ theme: undefined }, env);

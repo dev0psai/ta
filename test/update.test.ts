@@ -14,14 +14,14 @@ test("compareVersions: numeric, v prefix, pre-release ignored", () => {
 	assert.equal(compareVersions("1.0.0-rc1", "1.0.0"), 0);
 });
 
-test("notice only when newer; off with TIM_AGENT_UPDATE_CHECK=0", async () => {
+test("notice only when newer; off with TA_UPDATE_CHECK=0", async () => {
 	const f = async () => "v0.7.9";
 	const u = await checkUpdate("0.7.8", env(), [f]);
 	assert.equal(u?.version, "0.7.9");
 	assert.match(u!.notice, /0\.7\.9 is available \(running 0\.7\.8\).*\/update/);
 	assert.equal(await checkUpdate("0.7.9", env(), [f]), undefined);
 	assert.equal(await checkUpdate("0.8.0", env(), [f]), undefined);
-	assert.equal(await checkUpdate("0.7.8", { ...env(), TIM_AGENT_UPDATE_CHECK: "0" }, [f]), undefined);
+	assert.equal(await checkUpdate("0.7.8", { ...env(), TA_UPDATE_CHECK: "0" }, [f]), undefined);
 });
 
 test("falls through fetchers; caches results and failures for an hour", async () => {
@@ -56,8 +56,8 @@ test("watchUpdates announces each new version once, not every tick", async () =>
 	assert.deepEqual(seen, ["0.7.9", "0.8.0"]);
 });
 
-test("force (/version) skips the cache and ignores TIM_AGENT_UPDATE_CHECK=0", async () => {
-	const e = { ...env(), TIM_AGENT_UPDATE_CHECK: "0" };
+test("force (/version) skips the cache and ignores TA_UPDATE_CHECK=0", async () => {
+	const e = { ...env(), TA_UPDATE_CHECK: "0" };
 	assert.equal(await checkUpdate("0.7.8", e, [async () => "v0.7.9"]), undefined);
 	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.7.9"], undefined, true))?.version, "0.7.9");
 	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.8.0"], undefined, true))?.version, "0.8.0", "not served from cache");

@@ -1,4 +1,4 @@
-// Risky-command prompt: off by default (as pi), opt-in with TIM_AGENT_CONFIRM=1.
+// Risky-command prompt: off by default (as pi), opt-in with TA_CONFIRM=1.
 // A scripted server asks for `sudo -n true`; we check whether it ran, was
 // refused (headless), or went to the confirm dialog (interactive).
 
@@ -38,7 +38,7 @@ before(async () => {
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	const dir = mkdtempSync(join(tmpdir(), "ta-confirm-"));
 	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, apiKey: "t", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 100000, maxTokens: 1000 }] } } }));
-	Object.assign(process.env, { TIM_AGENT_PI_DIR: dir, TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "" });
+	Object.assign(process.env, { TA_PI_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "" });
 });
 after(() => server.close());
 
@@ -51,15 +51,15 @@ async function run(env: NodeJS.ProcessEnv, opts: { confirm?: (q: string) => Prom
 
 test("confirm: off by default, a risky command runs with no prompt (as pi)", async () => {
 	const asked: string[] = [];
-	const out = await run({ ...process.env, TIM_AGENT_CONFIRM: "" }, { confirm: async (q) => (asked.push(q), false) });
+	const out = await run({ ...process.env, TA_CONFIRM: "" }, { confirm: async (q) => (asked.push(q), false) });
 	assert.match(out, /ran-it/);
 	assert.equal(asked.length, 0, "no Yes/No dialog");
 	// Headless without --yes runs it too.
-	assert.match(await run({ ...process.env, TIM_AGENT_CONFIRM: "" }), /ran-it/);
+	assert.match(await run({ ...process.env, TA_CONFIRM: "" }), /ran-it/);
 });
 
-test("confirm: TIM_AGENT_CONFIRM=1 asks interactively, refuses headless unless --yes", async () => {
-	const env = { ...process.env, TIM_AGENT_CONFIRM: "1" };
+test("confirm: TA_CONFIRM=1 asks interactively, refuses headless unless --yes", async () => {
+	const env = { ...process.env, TA_CONFIRM: "1" };
 	const asked: string[] = [];
 	assert.match(await run(env, { confirm: async (q) => (asked.push(q), false) }), /declined/);
 	assert.match(asked[0], /runs as root/);

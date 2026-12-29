@@ -1,6 +1,6 @@
 {
   "name": "ta",
-  "version": "0.8.84",
+  "version": "0.9.0",
   "description": "ta: a coding agent for the terminal: small requests, any model provider, extensions, MCP, loop guard",
   "keywords": [
     "ai",
@@ -22,7 +22,6 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "tim-agent": "dist/cli.js",
     "ta": "dist/cli.js"
   },
   "files": [

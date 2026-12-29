@@ -29,7 +29,7 @@ const BASE_V2 = `You are ta, a coding agent in the user's terminal. Inspect, cha
 - Final answer: short, with file paths and what was verified.`;
 
 /**
- * v3 (default in 0.8.26; TIM_AGENT_PROMPT=v3 or v2 for older ones): v2, plus "verify once, then stop" and "fix what blocks
+ * v3 (default in 0.8.26; TA_PROMPT=v3 or v2 for older ones): v2, plus "verify once, then stop" and "fix what blocks
  * the task" (benchmark rig4: ta made extra check scripts after tests passed, and once left a bug
  * it had found in code the task touched).
  */
@@ -81,7 +81,7 @@ export function contextFiles(cwd: string, agentDir = dataDir(), env: NodeJS.Proc
 		for (const name of CANDIDATES) if (add(join(dir, name))) return;
 	};
 	takeDir(agentDir);
-	add(env.TIM_AGENT_AGENTS_MD || join(env.TIM_AGENT_CONFIG_DIR || defaultConfigDir(), "AGENTS.md"));
+	add(env.TA_AGENTS_MD || join(env.TA_CONFIG_DIR || defaultConfigDir(), "AGENTS.md"));
 	if (!projectDirs(cwd).some((d) => add(join(d, "APPEND_SYSTEM.md")))) add(join(agentDir, "APPEND_SYSTEM.md"));
 	const chain: string[] = [];
 	for (let d = cwd; ; d = dirname(d)) {

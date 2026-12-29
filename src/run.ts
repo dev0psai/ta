@@ -155,7 +155,7 @@ export class Runtime {
 	plugins?: PiExtensionHost;
 	/** MCP servers from mcp.json. */
 	mcp?: McpHub;
-	/** Tool-call limits per prompt (TIM_AGENT_MAX_TOOL_CALLS, TIM_AGENT_MAX_REPEATS). */
+	/** Tool-call limits per prompt (TA_MAX_TOOL_CALLS, TA_MAX_REPEATS). */
 	readonly loopGuard: LoopGuard;
 	/** prompt templates (/name). */
 	templates: Template[] = [];
@@ -204,7 +204,7 @@ export class Runtime {
 			const file = findSessionFile(sessionsRoot, o.session);
 			if (!file) throw new Error(`session ${o.session} not found under ${sessionsRoot}`);
 			// Same rule as pi-sessiond: one writer per transcript.
-			const holder = env.TIM_AGENT_FORCE === "1" ? undefined : lockSession(file);
+			const holder = env.TA_FORCE === "1" ? undefined : lockSession(file);
 			if (holder) throw new Error(`session ${o.session} is open in another process (pid ${holder}); close it there first`);
 			this.session = SessionStore.open(file);
 		} else if (o.sessionId && !o.noSession) {
@@ -226,7 +226,7 @@ export class Runtime {
 		const mine = loadUserSettings(env);
 		// The settings default counts only if ta has its provider (not e.g. openai-codex).
 		const piDefault = defaults.model && (!defaults.model.includes("/") || this.catalog.providers[defaults.model.split("/")[0]]) ? defaults.model : undefined;
-		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TIM_AGENT_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog));
+		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TA_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog));
 		const { provider: provId, spec } = this.resolveRef(want);
 		this.providerId = provId;
 		this.startProvider = provId;
@@ -245,8 +245,8 @@ export class Runtime {
 		this.plugins = o.plugins;
 		const skillsFound = this.findSkills();
 		// Memory skills only make sense when memory is on (plugin or built-in).
-		const memoryOn = this.hindsightPluginEnabled(env) || (env.TIM_AGENT_HINDSIGHT !== "0" && !!loadHindsight(env));
-		this.skills = selectSkills(memoryOn ? skillsFound : skillsFound.filter((s) => !/^hindsight/.test(s.name)), env.TIM_AGENT_SKILLS);
+		const memoryOn = this.hindsightPluginEnabled(env) || (env.TA_HINDSIGHT !== "0" && !!loadHindsight(env));
+		this.skills = selectSkills(memoryOn ? skillsFound : skillsFound.filter((s) => !/^hindsight/.test(s.name)), env.TA_SKILLS);
 		const ctx = this.session.context();
 		const history = ctx.messages;
 		ctx.messages.forEach((m, i) => {
@@ -261,7 +261,7 @@ export class Runtime {
 		// or changed since the session's prompt was built (or a session from another tool, whose
 		// prompt never had ta's own file) is added as a system update.
 		// Written to the session with the next turn, so it is added only once.
-		if (hasSystem && env.TIM_AGENT_RULES_REFRESH !== "0") {
+		if (hasSystem && env.TA_RULES_REFRESH !== "0") {
 			const stale = staleContextFiles(rules, getCurrentSystemPrompt(history as never));
 			if (stale.length) {
 				history.push({
@@ -275,7 +275,7 @@ export class Runtime {
 		}
 		this.agent = new Agent({
 			initialState: {
-				systemPrompt: hasSystem ? "" : withAppended(systemPrompt(o.cwd, rules, this.skills, env.TIM_AGENT_PROMPT === "v1" || env.TIM_AGENT_PROMPT === "v2" || env.TIM_AGENT_PROMPT === "v3" ? env.TIM_AGENT_PROMPT : "v4", this.modelId, o.systemPrompt ? readMaybeFile(o.systemPrompt, o.cwd) : systemMdBase(o.cwd, agentDir(env), isTrusted(o.cwd, env))), o.appendSystemPrompt, o.cwd),
+				systemPrompt: hasSystem ? "" : withAppended(systemPrompt(o.cwd, rules, this.skills, env.TA_PROMPT === "v1" || env.TA_PROMPT === "v2" || env.TA_PROMPT === "v3" ? env.TA_PROMPT : "v4", this.modelId, o.systemPrompt ? readMaybeFile(o.systemPrompt, o.cwd) : systemMdBase(o.cwd, agentDir(env), isTrusted(o.cwd, env))), o.appendSystemPrompt, o.cwd),
 				model,
 				thinkingLevel: level,
 				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
@@ -351,8 +351,8 @@ export class Runtime {
 					}
 				}
 				// Off by default: commands run without a Yes/No prompt.
-				// TIM_AGENT_CONFIRM=1 turns the risky-command check back on.
-				if (toolCall.name !== "bash" || env.TIM_AGENT_CONFIRM !== "1") return undefined;
+				// TA_CONFIRM=1 turns the risky-command check back on.
+				if (toolCall.name !== "bash" || env.TA_CONFIRM !== "1") return undefined;
 				const risk = assess(String((args as { command?: string }).command ?? ""));
 				if (!risk || o.yes) return undefined;
 				if (!o.confirm) return { block: true, reason: `Refused (${risk.reason}). Re-run with --yes to allow risky commands.` };
@@ -463,7 +463,7 @@ export class Runtime {
 		});
 
 		this.templates = this.findTemplates();
-		if (env.TIM_AGENT_MCP !== "0" && !o.noMcp) {
+		if (env.TA_MCP !== "0" && !o.noMcp) {
 			const specs = loadMcpConfig(agentDir(env), o.cwd, isTrusted(o.cwd, env));
 			// Also without mcp.json servers: extensions may register some (pi.registerMcpServer).
 			this.mcp = new McpHub(specs, env, o.cwd, new Set(loadUserSettings(env).mcpDisabled ?? []), () => {
@@ -474,12 +474,12 @@ export class Runtime {
 		}
 	}
 
-	/** settings.retry (enabled, maxRetries, baseDelayMs, maxAgentDelayMs); TIM_AGENT_RETRIES overrides the count. */
+	/** settings.retry (enabled, maxRetries, baseDelayMs, maxAgentDelayMs); TA_RETRIES overrides the count. */
 	private retryPolicy(env: NodeJS.ProcessEnv): { max: number; base: number; cap: number } {
 		const r = (piSettings(env).retry ?? {}) as { enabled?: boolean; maxRetries?: number; baseDelayMs?: number; maxAgentDelayMs?: number };
 		const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
 		let max = r.enabled === false ? 0 : num(r.maxRetries, 3);
-		if (env.TIM_AGENT_RETRIES !== undefined) max = Number(env.TIM_AGENT_RETRIES);
+		if (env.TA_RETRIES !== undefined) max = Number(env.TA_RETRIES);
 		return { max, base: num(r.baseDelayMs, RETRY_BASE_MS), cap: num(r.maxAgentDelayMs, RETRY_MAX_DELAY_MS) };
 	}
 
@@ -658,7 +658,7 @@ export class Runtime {
 		} else out.push("rules: unchanged");
 		const skillsFound = this.findSkills();
 		const before = this.skills.length;
-		this.skills = selectSkills(skillsFound, env.TIM_AGENT_SKILLS);
+		this.skills = selectSkills(skillsFound, env.TA_SKILLS);
 		out.push(`skills: ${this.skills.length}${this.skills.length !== before ? ` (was ${before})` : ""}`);
 		this.templates = this.findTemplates();
 		out.push(`templates: ${this.templates.length}`);
@@ -667,7 +667,7 @@ export class Runtime {
 			this.mcp = undefined;
 		}
 		const specs = loadMcpConfig(agentDir(env), this.o.cwd, isTrusted(this.o.cwd, env));
-		if (env.TIM_AGENT_MCP !== "0" && !this.o.noMcp) {
+		if (env.TA_MCP !== "0" && !this.o.noMcp) {
 			this.mcp = new McpHub(specs, env, this.o.cwd, new Set(loadUserSettings(env).mcpDisabled ?? []), () => {
 				this.refreshTools();
 				this.o.onMcpChange?.();
@@ -821,8 +821,8 @@ export class Runtime {
 	private async summarizeRequest(request: unknown, kind: string, signal?: AbortSignal): Promise<{ text: string; usage?: unknown }> {
 		// A stalled connection used to hang compaction until the whole turn was killed (rig4: one
 		// summary waited 20+ min after a socket hang-up). Each attempt gets its own time limit
-		// (TIM_AGENT_SUMMARY_TIMEOUT_MS, default 3 min); a timeout counts as a retryable error.
-		const limitMs = Number((this.o.env ?? process.env).TIM_AGENT_SUMMARY_TIMEOUT_MS) || 180_000;
+		// (TA_SUMMARY_TIMEOUT_MS, default 3 min); a timeout counts as a retryable error.
+		const limitMs = Number((this.o.env ?? process.env).TA_SUMMARY_TIMEOUT_MS) || 180_000;
 		const summarize = async () => {
 			const attempt = new AbortController();
 			const onOuter = () => attempt.abort();
@@ -984,8 +984,8 @@ export class Runtime {
 		// load, not after: they are independent and each takes tens of ms.
 		const providersEarly = Promise.all([o.builtinProviders ?? signedInBuiltins(env, o.log), o.llamaProvider ?? (env.PI_OFFLINE === "1" ? undefined : import("./llama.ts").then((m) => m.llamaProvider(env)))]);
 		// Other agents take no lock, so ask herdr whether another agent's pane has this session open:
-		// two writers in one transcript fork it. TIM_AGENT_FORCE=1 overrides.
-		if (o.session && env.TIM_AGENT_FORCE !== "1") {
+		// two writers in one transcript fork it. TA_FORCE=1 overrides.
+		if (o.session && env.TA_FORCE !== "1") {
 			const file = findSessionFile(sessionsRootOf(env, o.cwd), o.session);
 			if (file) {
 				const real = (p: string) => {
@@ -1036,12 +1036,12 @@ export class Runtime {
 		}
 		// project_trust: for a folder with project config (.pi, .agents/skills) whose trust is not
 		// set for this run, the first extension answering yes/no decides; remember saves it.
-		if (host?.hasHandlers("project_trust") && env.TIM_AGENT_TRUST === undefined && (fileExists(join(o.cwd, ".ta")) || fileExists(join(o.cwd, ".pi")) || fileExists(join(o.cwd, ".agents", "skills")))) {
+		if (host?.hasHandlers("project_trust") && env.TA_TRUST === undefined && (fileExists(join(o.cwd, ".ta")) || fileExists(join(o.cwd, ".pi")) || fileExists(join(o.cwd, ".agents", "skills")))) {
 			for (const r of await host.emit("project_trust", { cwd: o.cwd })) {
 				const t = (r as { trusted?: string; remember?: boolean } | undefined)?.trusted;
 				if (t !== "yes" && t !== "no") continue;
 				if ((r as { remember?: boolean }).remember) setTrusted(o.cwd, t === "yes", env);
-				o = { ...o, env: { ...env, TIM_AGENT_TRUST: t === "yes" ? "1" : "0" } };
+				o = { ...o, env: { ...env, TA_TRUST: t === "yes" ? "1" : "0" } };
 				break;
 			}
 		}
@@ -1108,13 +1108,13 @@ export class Runtime {
 		unlockSession(this.session.path);
 	}
 
-	/** Optional tools, each only when its backend exists here. TIM_AGENT_TOOLS=core drops them all. */
+	/** Optional tools, each only when its backend exists here. TA_TOOLS=core drops them all. */
 	private hindsightPluginEnabled(env: NodeJS.ProcessEnv): boolean {
 		return pluginSpecs(env).some((s) => /^(npm|pkg):pi-hindsight\b/.test(s));
 	}
 
 	private extraTools(provider: ProviderSpec | undefined, env: NodeJS.ProcessEnv) {
-		if (env.TIM_AGENT_TOOLS === "core") return [];
+		if (env.TA_TOOLS === "core") return [];
 		const out = provider ? [...webTools({ baseUrl: provider.baseUrl, apiKey: () => this.homeKey() })] : [];
 		const hs = this.hindsightPluginEnabled(env) ? undefined : loadHindsight(env);
 		if (hs) out.push(...hindsightTools(hs));
@@ -1477,7 +1477,7 @@ export class Runtime {
 	resumeArgv(): string[] {
 		// A plain command name: herdr rejects paths ("invalid_resume_argv"), and
 		// the installed bin is on PATH wherever ta was started from (every install has ta and tim-agent).
-		return [process.env.TIM_AGENT_BIN || "ta", "--session", this.session.id];
+		return [process.env.TA_BIN || "ta", "--session", this.session.id];
 	}
 
 	/**
@@ -1700,11 +1700,11 @@ export class LoopGuard {
 
 	constructor(env: NodeJS.ProcessEnv = process.env) {
 		const num = (v: string | undefined, d: number) => (v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
-		this.maxCalls = num(env.TIM_AGENT_MAX_TOOL_CALLS, 200);
+		this.maxCalls = num(env.TA_MAX_TOOL_CALLS, 200);
 		// A strictly repeated call (same tool, same arguments) fails or changes nothing the first
 		// time it repeats: block from the second identical call on (0 turns the guard off).
-		this.maxRepeats = num(env.TIM_AGENT_MAX_REPEATS, 1);
-		this.maxStale = num(env.TIM_AGENT_MAX_STALE, 6);
+		this.maxRepeats = num(env.TA_MAX_REPEATS, 1);
+		this.maxStale = num(env.TA_MAX_STALE, 6);
 	}
 
 	reset(): void {
@@ -1785,7 +1785,7 @@ export class LoopGuard {
 		this.calls++;
 		if (this.maxCalls > 0 && this.calls > this.maxCalls) {
 			this.hardStop = true;
-			return `Stopped: ${this.maxCalls} tool calls in one request (TIM_AGENT_MAX_TOOL_CALLS). Summarize what is done and what is left.`;
+			return `Stopped: ${this.maxCalls} tool calls in one request (TA_MAX_TOOL_CALLS). Summarize what is done and what is left.`;
 		}
 		if (this.maxRepeats <= 0) return undefined;
 		// The same call: same tool and arguments. The loop guard is per request, so a new call id
@@ -1900,7 +1900,7 @@ function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): 
 /** pi-ai providers that auth.json has a credential for (/login): their models join the catalog. */
 export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string) => void): Promise<NonNullable<RunOptions["builtinProviders"]>> {
 	const ids = Object.keys(readAuth(env));
-	if (!ids.length || env.TIM_AGENT_BUILTIN_PROVIDERS === "0") return [];
+	if (!ids.length || env.TA_BUILTIN_PROVIDERS === "0") return [];
 	try {
 		const all = await builtinProviderList();
 		return all

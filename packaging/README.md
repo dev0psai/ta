@@ -17,7 +17,8 @@ brew install dev0psai/ta/ta
 The tap `dev0psai/homebrew-ta` holds only the formula (Homebrew finds `dev0psai/ta/ta` by the repo
 name `homebrew-ta`). The formula installs the release tarball from this repo's releases with
 Homebrew's node: `npm install` into `libexec`, then `npm ci` in the package (pinned dependencies),
-plus `ta` / `tim-agent` launchers that run node with `--max-semi-space-size=1`.
+plus a `ta` launcher that runs node with `--max-semi-space-size=1` (and a `node_modules/tim-agent`
+symlink to the package, so a tab on ta 0.8.77-0.8.80 can `/update` into the new keg).
 
 - The release job's tap step checks the release asset's checksum, points the formula's `url` and
   `sha256` at it and pushes, with the `TAP_TA_DEPLOY_KEY` secret (a deploy key that can write to the

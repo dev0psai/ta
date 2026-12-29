@@ -21,7 +21,7 @@ test("custom theme from ~/.pi/agent/themes, selected by settings.json", () => {
 	mkdirSync(join(dir, "themes"));
 	writeFileSync(join(dir, "themes", "mine.json"), JSON.stringify({ vars: { hot: "#ff0000" }, colors: { accent: "hot" } }));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ theme: "mine" }));
-	const j = loadThemeJson(dir, { TIM_AGENT_THEME: "pi" });
+	const j = loadThemeJson(dir, { TA_THEME: "pi" });
 	assert.equal(j.name, "mine");
 	const t = new Theme(j.json, j.name, j.source, "truecolor");
 	assert.equal(rgb(t.fg("accent", "x")), "255,0,0");
@@ -38,11 +38,11 @@ test("default is ta's own theme, not pi's", () => {
 	assert.equal(t.bg("toolPendingBg", "x"), "\x1b[49mx\x1b[49m"); // no filled tool boxes
 });
 
-test("TIM_AGENT_THEME=pi follows pi settings; auto picks dark without COLORFGBG", () => {
+test("TA_THEME=pi follows pi settings; auto picks dark without COLORFGBG", () => {
 	const dir = mkdtempSync(join(tmpdir(), "ta-theme-"));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ theme: "dark/light" }));
-	assert.equal(loadThemeJson(dir, { TIM_AGENT_THEME: "pi" }).name, "dark");
-	assert.equal(loadThemeJson(dir, { TIM_AGENT_THEME: "nope" }).source, "builtin");
+	assert.equal(loadThemeJson(dir, { TA_THEME: "pi" }).name, "dark");
+	assert.equal(loadThemeJson(dir, { TA_THEME: "nope" }).source, "builtin");
 });
 
 test("256-colour terminals get indexed colours", () => {
@@ -56,7 +56,7 @@ test("theme names: ta is the default; the older tim and pi values still work", (
 	mkdirSync(join(dir, "themes"));
 	writeFileSync(join(dir, "themes", "mine.json"), JSON.stringify({ name: "mine", vars: {}, colors: {} }));
 	const cfg = mkdtempSync(join(tmpdir(), "ta-cfg-"));
-	const env = (theme: string | undefined) => ({ TIM_AGENT_CONFIG_DIR: cfg, ...(theme ? { TIM_AGENT_THEME: theme } : {}) }) as NodeJS.ProcessEnv;
+	const env = (theme: string | undefined) => ({ TA_CONFIG_DIR: cfg, ...(theme ? { TA_THEME: theme } : {}) }) as NodeJS.ProcessEnv;
 	assert.equal(loadThemeJson(dir, env(undefined)).name, "ta");
 	assert.equal(loadThemeJson(dir, env("tim")).name, "ta", "old name of the default");
 	assert.equal(loadThemeJson(dir, env("ta")).name, "ta");

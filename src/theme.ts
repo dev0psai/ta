@@ -146,8 +146,8 @@ function resolve(value: string, vars: Record<string, string>, seen = new Set<str
 /** Installed releases' built-in theme folders in the data folder, newest first. */
 function piThemeDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): string[] {
 	// --theme paths first; --no-themes skips the user's themes folder (built-ins stay).
-	const out = [...(env.TIM_AGENT_THEME_PATHS ?? "").split(delimiter).filter(Boolean)];
-	if (env.TIM_AGENT_NO_THEMES !== "1") out.push(join(agentDir, "themes"));
+	const out = [...(env.TA_THEME_PATHS ?? "").split(delimiter).filter(Boolean)];
+	if (env.TA_NO_THEMES !== "1") out.push(join(agentDir, "themes"));
 	const rel = join(agentDir, "install", "releases");
 	if (existsSync(rel)) {
 		for (const v of readdirSync(rel).sort().reverse()) out.push(join(rel, v, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "modes", "interactive", "theme"));
@@ -182,7 +182,7 @@ function autoName(setting: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process.env): { name: string; json: ThemeJson; source: string } {
-	let name = env.TIM_AGENT_THEME || loadUserSettings(env).theme || "ta";
+	let name = env.TA_THEME || loadUserSettings(env).theme || "ta";
 	if (name === "ta" || name === "tim") return { name: "ta", json: BUILTIN_TIM, source: "builtin" };
 	if (name === "pi") {
 		name = "";

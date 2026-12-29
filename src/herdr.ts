@@ -24,15 +24,15 @@ export class HerdrReporter {
 	constructor(env: NodeJS.ProcessEnv = process.env) {
 		const sock = env.HERDR_SOCKET_PATH;
 		this.pane = env.HERDR_PANE_ID;
-		this.enabled = env.HERDR_ENV === "1" && !!sock && !!this.pane && env.TIM_AGENT_HERDR !== "0";
+		this.enabled = env.HERDR_ENV === "1" && !!sock && !!this.pane && env.TA_HERDR !== "0";
 		if (sock) this.endpoint = process.platform === "win32" ? `\\\\.\\pipe\\${sock}` : sock;
 	}
 
 	private send(method: string, params: Record<string, unknown>): Promise<void> {
 		if (!this.enabled) return Promise.resolve();
-		if (process.env.TIM_AGENT_HERDR_LOG) {
+		if (process.env.TA_HERDR_LOG) {
 			try {
-				appendFileSync(process.env.TIM_AGENT_HERDR_LOG, `${new Date().toISOString()} ${method} ${JSON.stringify(params).slice(0, 160)}\n`);
+				appendFileSync(process.env.TA_HERDR_LOG, `${new Date().toISOString()} ${method} ${JSON.stringify(params).slice(0, 160)}\n`);
 			} catch {}
 		}
 		const body = `${JSON.stringify({ id: `${this.source}:${Date.now()}:${Math.random().toString(36).slice(2)}`, method, params: { pane_id: this.pane, source: this.source, agent: "tim-agent", seq: ++this.seq, ...params } })}\n`;

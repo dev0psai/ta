@@ -32,12 +32,12 @@ function makePkg(root: string) {
 test("plugin config: env > plugins.json > default; npm: resolves via package pi.extensions", () => {
 	const root = mkdtempSync(join(tmpdir(), "ta-pl-"));
 	const dir = makePkg(root);
-	const env = { TIM_AGENT_PLUGINS_FILE: join(root, "plugins.json") } as NodeJS.ProcessEnv;
+	const env = { TA_PLUGINS_FILE: join(root, "plugins.json") } as NodeJS.ProcessEnv;
 	assert.deepEqual(pluginSpecs(env), ["ai-quota-status.ts", "voice-input.ts"]);
 	savePluginSpecs(["npm:pi-demo@1.2.3", "x.ts"], env);
 	assert.deepEqual(JSON.parse(readFileSync(join(root, "plugins.json"), "utf8")).plugins, ["npm:pi-demo@1.2.3", "x.ts"]);
 	assert.deepEqual(pluginSpecs(env), ["npm:pi-demo@1.2.3", "x.ts"]);
-	assert.deepEqual(pluginSpecs({ ...env, TIM_AGENT_PLUGINS: "" }), []);
+	assert.deepEqual(pluginSpecs({ ...env, TA_PLUGINS: "" }), []);
 	assert.deepEqual(resolvePlugin("npm:pi-demo@1.2.3", root), [join(dir, "index.js")]);
 	assert.deepEqual(resolvePlugin("x.ts", root), [join(root, "extensions", "x.ts")]);
 	assert.deepEqual(pluginSkillDirs(root, env), [join(dir, "skills")]);

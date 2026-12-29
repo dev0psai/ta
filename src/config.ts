@@ -100,10 +100,10 @@ export function runKeyCommandAsync(cmd: string): Promise<string> {
 
 /** The litellm key without running anything: env, /login, or a literal; undefined means "run the command". */
 export function quickApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv = process.env): string | undefined {
-	if (env.TIM_AGENT_API_KEY) return env.TIM_AGENT_API_KEY;
+	if (env.TA_API_KEY) return env.TA_API_KEY;
 	const saved = savedApiKey(env);
 	if (saved) return saved;
-	if (!apiKey) throw new Error("no apiKey for the provider (set TIM_AGENT_API_KEY or apiKey in models.json)");
+	if (!apiKey) throw new Error("no apiKey for the provider (set TA_API_KEY or apiKey in models.json)");
 	return apiKey.startsWith("!") ? undefined : apiKey;
 }
 
@@ -146,12 +146,12 @@ export function piSettings(env: NodeJS.ProcessEnv = process.env): Record<string,
 }
 
 /**
- * Where sessions live (pi): --session-dir (TIM_AGENT_SESSION_DIR), PI_CODING_AGENT_SESSION_DIR,
+ * Where sessions live (pi): --session-dir (TA_SESSION_DIR), PI_CODING_AGENT_SESSION_DIR,
  * the sessionDir setting, else <agent dir>/sessions. `flat` is true for a custom directory:
  * pi keeps those sessions directly in it (one folder, filtered by the header's cwd).
  */
 export function sessionsLocation(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): { root: string; flat: boolean } {
-	const custom = env.TIM_AGENT_SESSION_DIR || env.PI_CODING_AGENT_SESSION_DIR || (piSettings(env).sessionDir as string | undefined);
+	const custom = env.TA_SESSION_DIR || env.PI_CODING_AGENT_SESSION_DIR || (piSettings(env).sessionDir as string | undefined);
 	if (custom) {
 		const d = custom.replace(/^~(?=$|\/)/, homedir());
 		return { root: isAbsolute(d) ? d : resolve(cwd, d), flat: true };
@@ -170,7 +170,7 @@ export const flatRoots = new Set<string>();
 
 /** models.json to read: TA_MODELS (a separate file for ta), else the data folder's. */
 export function modelsPath(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_MODELS || join(agentDir(env), "models.json");
+	return env.TA_MODELS || join(agentDir(env), "models.json");
 }
 
 export function loadProvider(path = modelsPath(), providerId = "litellm"): ProviderSpec {
@@ -186,10 +186,10 @@ export function loadProvider(path = modelsPath(), providerId = "litellm"): Provi
 
 /** Resolve an apiKey (literal, env var name or !command). Never logs the key. */
 export function resolveApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
-	if (env.TIM_AGENT_API_KEY) return env.TIM_AGENT_API_KEY;
+	if (env.TA_API_KEY) return env.TA_API_KEY;
 	const saved = savedApiKey(env); // /login
 	if (saved) return saved;
-	if (!apiKey) throw new Error("no apiKey for the provider (set TIM_AGENT_API_KEY or apiKey in models.json)");
+	if (!apiKey) throw new Error("no apiKey for the provider (set TA_API_KEY or apiKey in models.json)");
 	if (!apiKey.startsWith("!")) return apiKey;
 	return runKeyCommand(apiKey.slice(1).trim());
 }

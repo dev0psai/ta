@@ -52,9 +52,9 @@ test("herdr: lists the session files pi panes have open", { skip: !posix }, asyn
 	assert.deepEqual(await piSessionsInHerdr({ HERDR_SOCKET_PATH: join(tmpdir(), "no-such.sock") }, 300), [], "herdr down: nothing");
 });
 
-test("resume: a session open in another agent is refused; TIM_AGENT_FORCE overrides", { skip: !posix }, async () => {
+test("resume: a session open in another agent is refused; TA_FORCE overrides", { skip: !posix }, async () => {
 	const { dir, id, file } = agentDir();
-	const env = { ...process.env, TIM_AGENT_PI_DIR: dir, TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "", HERDR_SOCKET_PATH: sock, HERDR_ENV: "", TIM_AGENT_FORCE: "" };
+	const env = { ...process.env, TA_PI_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "", HERDR_SOCKET_PATH: sock, HERDR_ENV: "", TA_FORCE: "" };
 	piPaths = [file];
 	await assert.rejects(Runtime.create({ cwd: dir, session: id.slice(0, 8), env }), /open in another agent \(herdr pane w1:p1\)/);
 	piPaths = ["/elsewhere.jsonl"];
@@ -63,7 +63,7 @@ test("resume: a session open in another agent is refused; TIM_AGENT_FORCE overri
 	process.removeAllListeners("exit");
 	writeFileSync(`${file}.lock`, "");
 	piPaths = [file];
-	const forced = await Runtime.create({ cwd: dir, session: id.slice(0, 8), env: { ...env, TIM_AGENT_FORCE: "1" } });
+	const forced = await Runtime.create({ cwd: dir, session: id.slice(0, 8), env: { ...env, TA_FORCE: "1" } });
 	assert.equal(forced.session.id, id);
 });
 

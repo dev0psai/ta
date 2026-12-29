@@ -253,9 +253,9 @@ export function fileLists(messages: AgentMessage[], prev?: { readFiles?: string[
 	return { readFiles: [...read].filter((f) => !modified.has(f)).sort(), modifiedFiles: [...modified].sort() };
 }
 
-/** Summary size target in characters (TIM_AGENT_SUMMARY_CHARS, default 8000). 0 = no limit. */
+/** Summary size target in characters (TA_SUMMARY_CHARS, default 8000). 0 = no limit. */
 export function summaryMaxChars(env: NodeJS.ProcessEnv = process.env): number {
-	const v = env.TIM_AGENT_SUMMARY_CHARS;
+	const v = env.TA_SUMMARY_CHARS;
 	if (v === undefined || v === "") return 8000;
 	const n = Number(v);
 	return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 8000;

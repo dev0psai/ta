@@ -5,7 +5,7 @@
 // anonymous limit of 60 requests an hour reached). Any failure is silent.
 // The answer (also a failed lookup) is cached for 1 hour in
 // ~/.cache/ta/update.json, shared by all tabs on the host, so 30 tabs
-// cost at most one GitHub call an hour. TIM_AGENT_UPDATE_CHECK=0 turns it off.
+// cost at most one GitHub call an hour. TA_UPDATE_CHECK=0 turns it off.
 //
 // The TUI checks at start and then hourly while running; it announces each new
 // version once per process (one transcript line) and keeps a small "↑ x.y.z"
@@ -104,7 +104,7 @@ export type Update = { version: string; notice: string; runningOldCopy?: boolean
 
 /** The newer release, with a one-line notice, or undefined. Never throws. */
 export async function checkUpdate(current: string, env: NodeJS.ProcessEnv = process.env, fetchers?: Fetcher[], now?: number, force = false, o?: { runningDir?: string }): Promise<Update | undefined> {
-	if ((env.TIM_AGENT_UPDATE_CHECK === "0" || env.PI_OFFLINE === "1" || env.PI_SKIP_VERSION_CHECK === "1" || (env.TIM_AGENT_UPDATE_CHECK === undefined && loadUserSettings(env).updateCheck === false)) && !force) return undefined;
+	if ((env.TA_UPDATE_CHECK === "0" || env.PI_OFFLINE === "1" || env.PI_SKIP_VERSION_CHECK === "1" || (env.TA_UPDATE_CHECK === undefined && loadUserSettings(env).updateCheck === false)) && !force) return undefined;
 	try {
 		const latest = await latestRelease(env, fetchers, now, force);
 		if (!latest || compareVersions(latest, current) <= 0) return undefined;
@@ -127,7 +127,7 @@ export async function checkUpdate(current: string, env: NodeJS.ProcessEnv = proc
  */
 export function watchUpdates(current: string, onNew: (u: Update) => void, o: { env?: NodeJS.ProcessEnv; intervalMs?: number; fetchers?: Fetcher[]; runningDir?: string } = {}): () => void {
 	const env = o.env ?? process.env;
-	if (env.TIM_AGENT_UPDATE_CHECK === "0" || env.PI_OFFLINE === "1" || env.PI_SKIP_VERSION_CHECK === "1" || (env.TIM_AGENT_UPDATE_CHECK === undefined && loadUserSettings(env).updateCheck === false)) return () => {};
+	if (env.TA_UPDATE_CHECK === "0" || env.PI_OFFLINE === "1" || env.PI_SKIP_VERSION_CHECK === "1" || (env.TA_UPDATE_CHECK === undefined && loadUserSettings(env).updateCheck === false)) return () => {};
 	let announced = "";
 	// The version running from this very process; only a NEWER release counts. A tab that has
 	// already been updated (/update reopens the session on the new build) or a machine where

@@ -8,7 +8,7 @@
 // after the current tool batch), Alt+Enter queues a follow-up (after
 // the run would stop). Esc aborts the run; Ctrl+C clears the editor, twice
 // quits; Ctrl+D on an empty editor quits. /model without an argument opens a
-// picker. With TIM_AGENT_CONFIRM=1, risky commands open a y/n dialog.
+// picker. With TA_CONFIRM=1, risky commands open a y/n dialog.
 
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import {
@@ -343,7 +343,7 @@ export function resumeHint(rt: Pick<Runtime, "session">, root = sessionsRootOf()
 	// Nothing said yet: /resume would not list it either (no file is written until then).
 	if (s.getEntryStubs && !s.getEntryStubs().some((e) => e.type === "message")) return undefined;
 	const underRoot = resolve(s.path).startsWith(resolve(root) + sep);
-	const bin = process.env.TIM_AGENT_BIN || "ta";
+	const bin = process.env.TA_BIN || "ta";
 	return [bin, "--session", underRoot ? s.id : s.path].map(shQuote).join(" ");
 }
 
@@ -376,9 +376,9 @@ export async function runTui(
 	// Inside tsm: no inline images for now. tsm passes Ghostty's env through, so pi-tui would
 	// detect Kitty graphics and send pictures, and tsm (0.5.13) draws them in the wrong places
 	// (other panes' pictures stay on screen, over the sidebar, stacked copies). Text placeholder
-	// until tsm's drawing is fixed. TIM_AGENT_TSM_IMAGES=1 opts back in.
+	// until tsm's drawing is fixed. TA_TSM_IMAGES=1 opts back in.
 	const inTsm = process.env.TERM_PROGRAM === "tsm" || !!process.env.TSM_PANE;
-	if (inTsm) setCapabilityOverrides({ images: process.env.TIM_AGENT_TSM_IMAGES === "1" ? "kitty" : null });
+	if (inTsm) setCapabilityOverrides({ images: process.env.TA_TSM_IMAGES === "1" ? "kitty" : null });
 	// Kitty graphics only takes PNG: the JPEG/WebP/GIF -> PNG transcoder (photon WASM, ~5 MB)
 	// is loaded before the first non-PNG image is drawn, not at start (imageBlocks below).
 	let transcoderReady: Promise<boolean> | undefined;
@@ -391,7 +391,7 @@ export async function runTui(
 	// APC is wrapped as OSC 7578;k;<base64 of the APC body> (tsm >= 0.5.19
 	// unwraps it into its normal Kitty image path). Measured on Windows up to
 	// 1.5 MB per sequence.
-	if (process.platform === "win32" && inTsm && process.env.TIM_AGENT_TSM_IMAGES === "1") {
+	if (process.platform === "win32" && inTsm && process.env.TA_TSM_IMAGES === "1") {
 		const write = terminal.write.bind(terminal);
 		terminal.write = (data: string) => write(wrapKittyForConpty(data));
 	}
@@ -399,7 +399,7 @@ export async function runTui(
 	const ps = piSettings();
 	// tuiMode: fullscreen (alternate screen, scrollable transcript, search, mouse) or regular.
 	// --tui-mode (TA_TUI_MODE), then ta's own setting, then the settings.json tuiMode; default fullscreen.
-	const tuiMode = (process.env.TIM_AGENT_TUI_MODE || loadUserSettings().tuiMode || (typeof ps.tuiMode === "string" ? ps.tuiMode : "") || "fullscreen") === "regular" ? "regular" : "fullscreen";
+	const tuiMode = (process.env.TA_TUI_MODE || loadUserSettings().tuiMode || (typeof ps.tuiMode === "string" ? ps.tuiMode : "") || "fullscreen") === "regular" ? "regular" : "fullscreen";
 	const fs = (ps.fullscreen ?? {}) as Record<string, unknown>;
 	const tui: TUI =
 		tuiMode === "fullscreen"
@@ -520,11 +520,11 @@ export async function runTui(
 	// Pictures in the scrollback are bounded. A long media session holds hundreds of image blocks
 	// (one session: 384 images, 79 MB); redrawing them at startup sent 3 MB to the screen and
 	// flashed old pictures while the rest of the view was still arriving. On resume only the
-	// pictures of the last N user turns are drawn (TIM_AGENT_HISTORY_IMAGES, default 1; "all" for
+	// pictures of the last N user turns are drawn (TA_HISTORY_IMAGES, default 1; "all" for
 	// the old behaviour), and never more than HISTORY_IMAGE_MAX in one view. The live chat is not
 	// affected: every new picture is still drawn as it arrives.
 	const HISTORY_IMAGES = (() => {
-		const v = (process.env.TIM_AGENT_HISTORY_IMAGES ?? "1").trim().toLowerCase();
+		const v = (process.env.TA_HISTORY_IMAGES ?? "1").trim().toLowerCase();
 		if (v === "all" || v === "-1") return Infinity;
 		const n = Number(v);
 		return Number.isFinite(n) && n >= 0 ? n : 1;
@@ -1212,7 +1212,7 @@ export async function runTui(
 		return undefined;
 	});
 	let earlyCtrlC = 0;
-	if (process.env.TIM_AGENT_EARLY_UI !== "0") {
+	if (process.env.TA_EARLY_UI !== "0") {
 		process.stdout.on("resize", () => tui.requestRender(true));
 		tui.start();
 		// Draw the first frame now (requestRender is deferred to a timer, and the runtime's
@@ -1223,7 +1223,7 @@ export async function runTui(
 	rt = await Runtime.create(runtimeOpts({}));
 	// Keys typed during startup sit in stdin until the event loop is free again: let them go
 	// through the startup filter first (text kept, Enter dropped), then hand input over.
-	if (process.env.TIM_AGENT_EARLY_UI !== "0") await new Promise((r) => setTimeout(r, 30));
+	if (process.env.TA_EARLY_UI !== "0") await new Promise((r) => setTimeout(r, 30));
 	startupDone = true;
 	earlyInput();
 
@@ -1247,15 +1247,15 @@ export async function runTui(
 	// Homebrew: the update left the old keg for the tab that ran it; reopened on the new one,
 	// remove old kegs nothing uses any more (later, off the startup path).
 	const brew = brewOf(installDir());
-	if (brew && process.env.TIM_AGENT_UPDATED_FROM)
+	if (brew && process.env.TA_UPDATED_FROM)
 		setTimeout(() => {
 			cleanupKegs(brew.prefix);
 			// The old tim-agent formula, once this was the last tab on it (see retireOldFormula).
 			void retireOldFormula(brew.prefix).catch(() => {});
 		}, 5000).unref();
-	if (process.env.TIM_AGENT_UPDATED_FROM) {
-		note(green(`updated ${process.env.TIM_AGENT_UPDATED_FROM} → ${version}`));
-		delete process.env.TIM_AGENT_UPDATED_FROM;
+	if (process.env.TA_UPDATED_FROM) {
+		note(green(`updated ${process.env.TA_UPDATED_FROM} → ${version}`));
+		delete process.env.TA_UPDATED_FROM;
 	}
 	rt.reporter.status("idle");
 
@@ -1293,7 +1293,7 @@ export async function runTui(
 		// The pane token was taken out of process.env (TerminalReporter); the reopened ta is this same
 		// pane's agent, so it gets the token back (tsm's agent channel, OSC 7577 resume).
 		const token = TerminalReporter.paneToken() ?? tsmEvents.paneToken();
-		const env = { ...process.env, TIM_AGENT_UPDATED_FROM: version, ...(token ? { OSC7577_TOKEN: token } : {}) };
+		const env = { ...process.env, TA_UPDATED_FROM: version, ...(token ? { OSC7577_TOKEN: token } : {}) };
 		const execve = (process as unknown as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve;
 		if (execve && process.platform !== "win32") {
 			try {
@@ -1446,7 +1446,7 @@ export async function runTui(
 				if ((verb === "on" || verb === "off") && name) {
 					const norm = (s: string) => s.replace(/@[^@/]+$/, "");
 					const next = verb === "on" ? [...specs.filter((s) => norm(s) !== norm(name)), name] : specs.filter((s) => norm(s) !== norm(name));
-					if (env.TIM_AGENT_PLUGINS !== undefined) note(yellow("TIM_AGENT_PLUGINS is set and overrides plugins.json for this shell"));
+					if (env.TA_PLUGINS !== undefined) note(yellow("TA_PLUGINS is set and overrides plugins.json for this shell"));
 					const file = savePluginSpecs(next, env);
 					note(gray(`${verb === "on" ? "enabled" : "disabled"} ${name} in ${file} - takes effect in the next session (restart ta)`));
 					return true;
@@ -2048,7 +2048,7 @@ export async function runTui(
 	const cycleModels = () => {
 		// --models for this run, else /scoped-models, else enabledModels setting, else all.
 		const ids = rt.modelIds();
-		const flag = process.env.TIM_AGENT_SCOPED_MODELS;
+		const flag = process.env.TA_SCOPED_MODELS;
 		if (flag) {
 			const hit = matchPatterns(ids, flag);
 			if (hit.length) return hit;
@@ -2355,7 +2355,7 @@ export async function runTui(
 		}
 		return undefined;
 	});
-	if (process.env.TIM_AGENT_EARLY_UI === "0") {
+	if (process.env.TA_EARLY_UI === "0") {
 		process.stdout.on("resize", () => tui.requestRender(true));
 		tui.start();
 	}

@@ -1,9 +1,11 @@
 // Names: the program is "ta" (it was "tim-agent"). Old names keep working.
 //
-// Environment: TA_* is the documented prefix. The code reads TIM_AGENT_*; at start every TA_X is
-// copied to TIM_AGENT_X (TA_ wins when both are set), so both prefixes work everywhere, and child
-// processes / relaunches inherit both. Config: ~/.config/ta, filled once from ~/.config/tim-agent
-// (the old folder is left in place for older ta versions and for tsm, which reads its theme there).
+// Environment: TA_* is the prefix the code reads. At start the old names are copied to it
+// (TIM_AGENT_X -> TA_X, TA_AGENT_DIR <- PI_CODING_AGENT_DIR; TA_ wins when both are set), and the
+// old names are still exported for children that read them (scripts written before the rename,
+// the tsm server that launched an older ta). Config: ~/.config/ta, filled once from
+// ~/.config/tim-agent (the old folder is left in place for older ta versions and for tsm, which
+// reads its theme there).
 
 import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,9 +16,8 @@ const NEW = "TA_";
 const OLD = "TIM_AGENT_";
 
 /**
- * Variables ta reads under older names: TA_<new> -> the old name the code reads. Names that are not
- * listed map TA_X -> TIM_AGENT_X. The dictation scripts run as child processes and read the old
- * names, so they get them through ta's own environment.
+ * Variables with a name older than TA_*: TA_<new> -> the name older scripts read. Copied out to
+ * children (the dictation scripts read them); a child's value is read back in when TA_<new> is unset.
  */
 export const LEGACY_NAMES: Record<string, string> = {
 	TA_AGENT_DIR: "PI_CODING_AGENT_DIR",
@@ -30,9 +31,23 @@ export const LEGACY_NAMES: Record<string, string> = {
 	TA_TRUE_COLOR: "PI_TRUE_COLOR",
 };
 
-/** TA_X -> the old name the code reads, for every TA_ variable (in place; TA_ wins). Returns the names it mapped. */
+/**
+ * Old names -> TA_* (in place, TA_ wins); then every TA_X is also exported under its old name
+ * (TIM_AGENT_X, or LEGACY_NAMES), for child processes. Returns the TA_ names that were set.
+ */
 export function mapEnv(env: NodeJS.ProcessEnv = process.env): string[] {
 	const mapped: string[] = [];
+	const legacy = Object.fromEntries(Object.entries(LEGACY_NAMES).map(([ta, old]) => [old, ta]));
+	for (const [k, v] of Object.entries(env)) {
+		if (v === undefined) continue;
+		// A child's old variable is read as TA_* when that is not set.
+		if (k.startsWith(OLD) && k.length > OLD.length) {
+			const ta = NEW + k.slice(OLD.length);
+			if (env[ta] === undefined && !ta.startsWith("TA_CURRENT_")) env[ta] = v;
+			continue;
+		}
+		if (legacy[k] && env[legacy[k]] === undefined) env[legacy[k]] = v;
+	}
 	for (const [k, v] of Object.entries(env)) {
 		// TA_CURRENT_*: information for scripts (set by a parent ta for its commands), not settings.
 		if (!k.startsWith(NEW) || k.startsWith("TA_CURRENT_") || v === undefined) continue;
@@ -87,7 +102,7 @@ export function listOld(home = homedir()): string[] {
  *   3. ~/.config/ta/agent (a new machine).
  */
 export function dataDir(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
-	const set = env.TA_AGENT_DIR || env.TIM_AGENT_AGENT_DIR || env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR;
+	const set = env.TA_AGENT_DIR || env.TA_PI_DIR || env.PI_CODING_AGENT_DIR;
 	if (set) return set;
 	const legacy = join(home, ".pi", "agent");
 	return existsSync(legacy) ? legacy : join(home, ".config", "ta", "agent");
