@@ -10,6 +10,8 @@ R=${1:-dev0psai/ta}
 gh api -X PUT "repos/$R/actions/permissions/fork-pr-contributor-approval" -f approval_policy=all_external_contributors
 
 # 2. main: changes through pull requests with green CI; no force push, no deletion, linear history.
+#    macOS is not a required check: GitHub's hosted macOS runners queue for 15+ minutes at busy
+#    hours (the job is then cancelled before it starts); it still runs and macos-retry reruns it.
 gh api -X POST "repos/$R/rulesets" --input - <<'JSON'
 {
   "name": "main",
@@ -23,7 +25,7 @@ gh api -X POST "repos/$R/rulesets" --input - <<'JSON'
     { "type": "required_linear_history" },
     { "type": "pull_request", "parameters": { "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false, "require_code_owner_review": false, "require_last_push_approval": false, "required_review_thread_resolution": true } },
     { "type": "required_status_checks", "parameters": { "strict_required_status_checks_policy": true, "required_status_checks": [
-      { "context": "secret-scan" }, { "context": "macos" },
+      { "context": "secret-scan" },
       { "context": "build (linux, 22)" }, { "context": "build (linux, 24)" },
       { "context": "build (windows, 22)" }, { "context": "build (windows, 24)" } ] } }
   ]
