@@ -118,7 +118,7 @@ export interface RunOptions {
 	onRetry?: (e: { attempt: number; max: number; delayMs: number; error: string }) => void;
 }
 
-/** retry defaults (settings.retry): 3 attempts, 2s doubling. TIM_AGENT_RETRIES overrides the count. */
+/** Retry defaults (settings.retry): 3 attempts, 2s doubling. TA_RETRIES overrides the count. */
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_DELAY_MS = 60_000;
 
@@ -1686,7 +1686,7 @@ export function transcript(msgs: AgentMessage[]): string {
  *    that: the run stops;
  *  - more than maxCalls calls in total: the run stops (the model gets one notice).
  *  - maxStale bash outputs in a row that add nothing new: a note to stop; 2 more: the run stops.
- * Defaults: 200 calls, 4 identical repeats, 6 stale outputs. 0 turns a limit off.
+ * Defaults: 200 calls, 1 identical repeat, 6 stale outputs. 0 turns a limit off.
  */
 export class LoopGuard {
 	readonly maxCalls: number;
@@ -1747,7 +1747,7 @@ export class LoopGuard {
 			return undefined;
 		}
 		this.stale++;
-		// After the note, two more seen-before outputs mean the model ignored it (qwen-auto did): stop.
+		// After the note, two more seen-before outputs mean the model ignored it: stop.
 		if (this.stale >= this.maxStale + 2) {
 			this.hardStop = true;
 			return `Stopped: ${this.stale} commands in a row returned output you had already seen.`;
@@ -1787,7 +1787,7 @@ export class LoopGuard {
 			return `Stopped: ${this.maxCalls} tool calls in one request (TIM_AGENT_MAX_TOOL_CALLS). Summarize what is done and what is left.`;
 		}
 		if (this.maxRepeats <= 0) return undefined;
-		// The same call: same tool and arguments. The loop guard is per request, so an id call id
+		// The same call: same tool and arguments. The loop guard is per request, so a new call id
 		// means the model truly re-issued it (from the same prompt) and the call failed or changed
 		// nothing: identical args are identical args, even with a new call id.
 		const key = `${tool}\u0000${stable(args)}`;
