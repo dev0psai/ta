@@ -31,7 +31,7 @@ test("prompt asks for fewer calls: batch small reads, no re-reads, one edit call
 });
 
 test("loop guard: identical repeats blocked then stopped; total cap; reset per prompt; 0 disables", () => {
-	const g = new LoopGuard({ TIM_AGENT_MAX_REPEATS: "2", TIM_AGENT_MAX_TOOL_CALLS: "10" });
+	const g = new LoopGuard({ TA_MAX_REPEATS: "2", TA_MAX_TOOL_CALLS: "10" });
 	assert.equal(g.check("bash", { command: "ls", timeout: 5 }), undefined);
 	assert.equal(g.check("bash", { timeout: 5, command: "ls" }), undefined, "key order does not matter");
 	assert.match(g.check("bash", { command: "ls", timeout: 5 })!, /^Blocked: .*already ran 2 times/);
@@ -42,7 +42,7 @@ test("loop guard: identical repeats blocked then stopped; total cap; reset per p
 	g.reset();
 	for (let i = 0; i < 10; i++) assert.equal(g.check("read", { path: `f${i}` }), undefined);
 	assert.match(g.check("read", { path: "f10" })!, /^Stopped: 10 tool calls/);
-	const off = new LoopGuard({ TIM_AGENT_MAX_REPEATS: "0", TIM_AGENT_MAX_TOOL_CALLS: "0" });
+	const off = new LoopGuard({ TA_MAX_REPEATS: "0", TA_MAX_TOOL_CALLS: "0" });
 	for (let i = 0; i < 300; i++) assert.equal(off.check("bash", { command: "ls" }), undefined);
 	const def = new LoopGuard({});
 	assert.equal(def.maxCalls, 200);
@@ -66,7 +66,7 @@ test("loop guard: near-repeats that keep returning seen output get a note, then 
 	for (let i = 0; i < 30; i++) assert.equal(h.noteResult("bash", `upload progress: ${"#".repeat(i)} running`), undefined);
 	for (let i = 0; i < 30; i++) assert.equal(h.noteResult("bash", "ok [exit 0]"), undefined);
 	assert.equal(h.noteResult("read", seen), undefined, "only bash is watched");
-	const off = new LoopGuard({ TIM_AGENT_MAX_STALE: "0" });
+	const off = new LoopGuard({ TA_MAX_STALE: "0" });
 	for (let i = 0; i < 30; i++) assert.equal(off.noteResult("bash", seen), undefined);
 });
 
@@ -109,7 +109,7 @@ test("compaction summary: length target in the prompt, hard cap keeps the head a
 	const { summaryPrompt, capSummary, summaryMaxChars } = await import("../src/compaction.ts");
 	assert.match(summaryPrompt("conv", undefined, undefined, 8000), /under 8000 characters/);
 	assert.doesNotMatch(summaryPrompt("conv", undefined, undefined, 0), /under \d+ characters/);
-	assert.equal(summaryMaxChars({ TIM_AGENT_SUMMARY_CHARS: "0" }), 0);
+	assert.equal(summaryMaxChars({ TA_SUMMARY_CHARS: "0" }), 0);
 	assert.equal(summaryMaxChars({}), 8000);
 	const long = "## Goal\n" + Array.from({ length: 300 }, (_, i) => `- point ${i}: ${"x".repeat(40)}`).join("\n");
 	const short = capSummary(long, 4000);

@@ -45,7 +45,7 @@ function fakeTsm(sock: string, token: string) {
 
 test("TsmEvents: off without tsm env", () => {
 	assert.equal(new TsmEvents({}).enabled, false);
-	assert.equal(new TsmEvents({ TSM: "/x", TSM_PANE: "p1", OSC7577_TOKEN: "t", TIM_AGENT_TSM_EVENTS: "0" }).enabled, false);
+	assert.equal(new TsmEvents({ TSM: "/x", TSM_PANE: "p1", OSC7577_TOKEN: "t", TA_TSM_EVENTS: "0" }).enabled, false);
 });
 
 test("TsmEvents: hello + events in order, commands answered, reconnect resends hello", { skip: !posix }, async () => {

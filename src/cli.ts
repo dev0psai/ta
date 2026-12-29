@@ -4,7 +4,7 @@
 // +0.05 s. Same flag tsm's server uses. env -S works on macOS/Linux; Windows uses npm's shim.
 // ta CLI: headless (-p) and a plain interactive loop.
 
-import "./env-names.ts"; // first: TA_* -> TIM_AGENT_*, ~/.config/ta
+import "./env-names.ts"; // first: TA_* -> TA_*, ~/.config/ta
 import { existsSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -175,7 +175,7 @@ async function jsonMode(args: Args): Promise<number> {
 	const emit = jsonlWriter();
 	const raw = args.print === "-" ? await readStdin() : [args.print, ...args.rest.filter((r) => !r.startsWith("@"))].filter(Boolean).join(" ");
 	const att = expandAttachments([raw, ...args.rest.filter((r) => r.startsWith("@"))].filter(Boolean).join(" "), process.cwd());
-	const rt = await Runtime.create({ ...runOptions(args), ...machineHooks(emit), log: (m) => process.env.TIM_AGENT_DEBUG && process.stderr.write(`${m}\n`), mode: "print" });
+	const rt = await Runtime.create({ ...runOptions(args), ...machineHooks(emit), log: (m) => process.env.TA_DEBUG && process.stderr.write(`${m}\n`), mode: "print" });
 	emit(rt.session.header as unknown as Record<string, unknown>);
 	await rt.prompt(att.text, att.images);
 	emit({ type: "agent_settled", aborted: (rt.agent.state.messages.at(-1) as { stopReason?: string } | undefined)?.stopReason === "aborted" });
@@ -191,7 +191,7 @@ async function rpcMode(args: Args): Promise<number> {
 		return 2;
 	}
 	const emit = jsonlWriter();
-	const opts = { ...runOptions(args), ...machineHooks(emit), log: (m: string) => process.env.TIM_AGENT_DEBUG && process.stderr.write(`${m}\n`), mode: "print" as const };
+	const opts = { ...runOptions(args), ...machineHooks(emit), log: (m: string) => process.env.TA_DEBUG && process.stderr.write(`${m}\n`), mode: "print" as const };
 	let rt = await Runtime.create(opts);
 	let run: Promise<unknown> | undefined;
 	const running = () => run !== undefined;
@@ -256,7 +256,7 @@ async function headless(args: Args): Promise<number> {
 	const rt = await Runtime.create({
 		...runOptions(args),
 		onEvent: activity(process.stderr, false),
-		log: (m) => process.env.TIM_AGENT_DEBUG && process.stderr.write(dim(`${m}\n`)),
+		log: (m) => process.env.TA_DEBUG && process.stderr.write(dim(`${m}\n`)),
 		onCompaction,
 		onRetry,
 		mode: "print",
@@ -399,15 +399,15 @@ function packageCommand(argv: string[]): number | undefined {
 export function applyProcessFlags(args: Args, env: NodeJS.ProcessEnv = process.env): void {
 	// --agent-dir wins over every variable naming the data folder (and reaches child processes).
 	if (args.agentDir) env.TA_AGENT_DIR = env.PI_CODING_AGENT_DIR = resolve(args.agentDir.replace(/^~(?=$|\/)/, homedir()));
-	if (args.agentDir) delete env.TIM_AGENT_PI_DIR, delete env.TIM_AGENT_AGENT_DIR;
-	if (args.sessionDir) env.TIM_AGENT_SESSION_DIR = resolve(args.sessionDir.replace(/^~(?=$|\/)/, homedir()));
+	if (args.agentDir) delete env.TA_PI_DIR, delete env.TA_AGENT_DIR;
+	if (args.sessionDir) env.TA_SESSION_DIR = resolve(args.sessionDir.replace(/^~(?=$|\/)/, homedir()));
 	if (args.offline) env.PI_OFFLINE = "1";
-	if (args.approve !== undefined) env.TIM_AGENT_TRUST = args.approve ? "1" : "0";
-	if (args.useTheme) env.TIM_AGENT_THEME = args.useTheme;
-	if (args.themes.length) env.TIM_AGENT_THEME_PATHS = args.themes.map((t) => resolve(t.replace(/^~(?=$|\/)/, homedir()))).join(delimiter);
-	if (args.noThemes) env.TIM_AGENT_NO_THEMES = "1";
-	if (args.verbose) env.TIM_AGENT_VERBOSE = "1";
-	if (args.models) env.TIM_AGENT_SCOPED_MODELS = args.models;
+	if (args.approve !== undefined) env.TA_TRUST = args.approve ? "1" : "0";
+	if (args.useTheme) env.TA_THEME = args.useTheme;
+	if (args.themes.length) env.TA_THEME_PATHS = args.themes.map((t) => resolve(t.replace(/^~(?=$|\/)/, homedir()))).join(delimiter);
+	if (args.noThemes) env.TA_NO_THEMES = "1";
+	if (args.verbose) env.TA_VERBOSE = "1";
+	if (args.models) env.TA_SCOPED_MODELS = args.models;
 	// terminal.* settings feed the overrides pi-tui reads (env wins).
 	const t = (piSettings(env).terminal ?? {}) as { hyperlinks?: boolean | string; trueColor?: boolean | string; images?: string | false };
 	const tri = (v: unknown) => (v === true ? "1" : v === false ? "0" : v === "auto" ? "auto" : undefined);
@@ -421,8 +421,8 @@ async function main(argv: string[]): Promise<number> {
 	const ad = argv.indexOf("--agent-dir");
 	if (ad >= 0 && argv[ad + 1]) {
 		process.env.TA_AGENT_DIR = process.env.PI_CODING_AGENT_DIR = resolve(argv[ad + 1].replace(/^~(?=$|\/)/, homedir()));
-		delete process.env.TIM_AGENT_PI_DIR;
-		delete process.env.TIM_AGENT_AGENT_DIR;
+		delete process.env.TA_PI_DIR;
+		delete process.env.TA_AGENT_DIR;
 		argv = [...argv.slice(0, ad), ...argv.slice(ad + 2)];
 	}
 	const pc = packageCommand(argv);
@@ -497,7 +497,7 @@ async function main(argv: string[]): Promise<number> {
 	}
 	applyProcessFlags(args);
 	await import("./http.ts").then((m) => m.configureHttp()).catch((e) => process.stderr.write(`ta: http settings: ${(e as Error).message}\n`));
-	if (args.tuiMode) process.env.TIM_AGENT_TUI_MODE = args.tuiMode;
+	if (args.tuiMode) process.env.TA_TUI_MODE = args.tuiMode;
 	if (args.version) {
 		process.stdout.write(`ta ${version()}\n`);
 		return 0;
@@ -513,8 +513,8 @@ async function main(argv: string[]): Promise<number> {
 		if (args.mode === "rpc") return await rpcMode(args);
 		if (args.mode === "json") return await jsonMode(args);
 		if (args.print !== undefined || args.compact) return await headless(args);
-		// Full-screen UI on a real terminal; the line loop for pipes and TIM_AGENT_UI=plain.
-		if (process.stdin.isTTY && process.stdout.isTTY && process.env.TIM_AGENT_UI !== "plain") {
+		// Full-screen UI on a real terminal; the line loop for pipes and TA_UI=plain.
+		if (process.stdin.isTTY && process.stdout.isTTY && process.env.TA_UI !== "plain") {
 			return await runTui({ ...runOptions(args), startup: startupMessages(args), resumePicker: args.resume && !args.session && !args.sessionStore }, version());
 		}
 		return await interactive(args);

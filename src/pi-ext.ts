@@ -23,7 +23,7 @@
 //   { "plugins": ["ai-quota-status.ts", "npm:pi-hindsight"] }
 // Names resolve against <data folder>/extensions, npm:<pkg> against the data folder's
 // package dir (npm/node_modules). No file = DEFAULT_PLUGINS.
-// TIM_AGENT_PLUGINS (comma list, "" = none) overrides the file.
+// TA_PLUGINS (comma list, "" = none) overrides the file.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { packageExtensions, packageRoot, packageSkillDirs } from "./packages.ts";
@@ -106,7 +106,7 @@ function installAliases(): void {
  */
 let jitiInstance: { import: (id: string, o?: { default?: boolean }) => Promise<unknown> } | undefined;
 async function importPlugin(f: string): Promise<Record<string, unknown>> {
-	if (/\.(m|c)?tsx?$/.test(f) && process.env.TIM_AGENT_PLUGIN_LOADER !== "node") {
+	if (/\.(m|c)?tsx?$/.test(f) && process.env.TA_PLUGIN_LOADER !== "node") {
 		installAliases();
 		if (!jitiInstance) {
 			const { createJiti } = (await import("jiti")) as unknown as { createJiti: (url: string, o: Record<string, unknown>) => NonNullable<typeof jitiInstance> };
@@ -769,12 +769,12 @@ export class PiExtensionHost {
 
 // ---- which plugins ---------------------------------------------------------
 export function pluginConfigPath(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_PLUGINS_FILE || join(configDir(env), "plugins.json");
+	return env.TA_PLUGINS_FILE || join(configDir(env), "plugins.json");
 }
 
-/** Plugin specs from TIM_AGENT_PLUGINS, else plugins.json, else defaults. */
+/** Plugin specs from TA_PLUGINS, else plugins.json, else defaults. */
 export function pluginSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
-	if (env.TIM_AGENT_PLUGINS !== undefined) return env.TIM_AGENT_PLUGINS.split(",").map((s) => s.trim()).filter(Boolean);
+	if (env.TA_PLUGINS !== undefined) return env.TA_PLUGINS.split(",").map((s) => s.trim()).filter(Boolean);
 	const p = pluginConfigPath(env);
 	if (existsSync(p)) {
 		try {

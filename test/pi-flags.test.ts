@@ -77,7 +77,7 @@ test("session dir: --session-dir / env / setting, flat layout, lookup and listin
 	assert.deepEqual(sessionsLocation(env, base), { root: join(base, "rel"), flat: true });
 	env.PI_CODING_AGENT_SESSION_DIR = join(base, "envdir");
 	assert.equal(sessionsLocation(env, base).root, join(base, "envdir"));
-	env.TIM_AGENT_SESSION_DIR = join(base, "flagdir");
+	env.TA_SESSION_DIR = join(base, "flagdir");
 	const root = sessionsRoot(env, base);
 	assert.equal(root, join(base, "flagdir"));
 	// Flat: the file goes straight into the root; found by id; listed for its cwd only.
@@ -109,15 +109,15 @@ test("--skill and --prompt-template load single files and folders", () => {
 test("-a / -na override project trust for the run", () => {
 	const cfg = mkdtempSync(join(tmpdir(), "ta-trust-"));
 	const agent = join(cfg, "agent");
-	assert.equal(isTrusted("/p", { TIM_AGENT_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), false);
+	assert.equal(isTrusted("/p", { TA_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), false);
 	// pi's trust.json counts too.
 	mkdirSync(agent, { recursive: true });
 	writeFileSync(join(agent, "trust.json"), JSON.stringify({ "/p": true, "/q": false }));
-	assert.equal(isTrusted("/p", { TIM_AGENT_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), true);
-	assert.equal(isTrusted("/q", { TIM_AGENT_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), false);
-	assert.equal(isTrusted("/p", { TIM_AGENT_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent, TIM_AGENT_TRUST: "0" } as never), false);
-	assert.equal(isTrusted("/p", { TIM_AGENT_CONFIG_DIR: cfg, TIM_AGENT_TRUST: "1" } as never), true);
-	assert.equal(isTrusted("/p", { TIM_AGENT_CONFIG_DIR: cfg, TIM_AGENT_TRUST: "0" } as never), false);
+	assert.equal(isTrusted("/p", { TA_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), true);
+	assert.equal(isTrusted("/q", { TA_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent } as never), false);
+	assert.equal(isTrusted("/p", { TA_CONFIG_DIR: cfg, PI_CODING_AGENT_DIR: agent, TA_TRUST: "0" } as never), false);
+	assert.equal(isTrusted("/p", { TA_CONFIG_DIR: cfg, TA_TRUST: "1" } as never), true);
+	assert.equal(isTrusted("/p", { TA_CONFIG_DIR: cfg, TA_TRUST: "0" } as never), false);
 });
 
 test("httpIdleTimeoutMs parsing (pi)", () => {
@@ -251,7 +251,7 @@ test("no models.json: ta starts on the signed-in built-in providers (first run o
 	const p = (await builtinProviderList()).find((x: { id: string }) => x.id === "anthropic")!;
 	const builtins = [{ id: p.id, name: p.name, provider: p, models: p.getModels().map((m: { id: string; name: string; contextWindow: number; maxTokens: number; reasoning: boolean }) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, maxTokens: m.maxTokens, reasoning: m.reasoning, input: ["text"] })) }];
 	const warns: string[] = [];
-	const rt = new Runtime({ cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: dir, TIM_AGENT_MODELS: join(dir, "missing.json"), TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "" } as never, builtinProviders: builtins as never, log: (m: string) => warns.push(m) });
+	const rt = new Runtime({ cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: dir, TA_MODELS: join(dir, "missing.json"), TA_HINDSIGHT: "0", TA_PLUGINS: "" } as never, builtinProviders: builtins as never, log: (m: string) => warns.push(m) });
 	assert.equal(rt.provider, undefined, "no home provider to talk to");
 	assert.match(String(rt.modelId), /^anthropic\//, "falls back to a signed-in provider");
 	assert.ok(rt.modelIds().some((id: string) => String(id).startsWith("anthropic/")));
@@ -267,7 +267,7 @@ test("no models.json and nothing signed in: a clear message, not a file error", 
 	const { Runtime } = await import("../src/run.ts");
 	const dir = mkdtempSync(join(tmpdir(), "nouser-"));
 	assert.throws(
-		() => new Runtime({ cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: dir, TIM_AGENT_MODELS: join(dir, "missing.json"), TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "" } as never, builtinProviders: [] as never, log: () => {} }),
+		() => new Runtime({ cwd: dir, env: { ...process.env, PI_CODING_AGENT_DIR: dir, TA_MODELS: join(dir, "missing.json"), TA_HINDSIGHT: "0", TA_PLUGINS: "" } as never, builtinProviders: [] as never, log: () => {} }),
 		(e: Error) => /auth login/.test(e.message) && !/ENOENT/.test(e.message),
 	);
 });
@@ -278,7 +278,7 @@ test("update check: one shared binary - only a newer release counts, and another
 	const { join } = await import("node:path");
 	const { tmpdir } = await import("node:os");
 	const fetchers = [async () => "v0.8.59"];
-	const env = { TIM_AGENT_UPDATE_CHECK: "1" } as NodeJS.ProcessEnv;
+	const env = { TA_UPDATE_CHECK: "1" } as NodeJS.ProcessEnv;
 	const now = Date.now();
 	// Running the latest: nothing to say, however often it is asked.
 	assert.equal(await checkUpdate("0.8.59", env, fetchers, now, true), undefined);
@@ -324,7 +324,7 @@ test("self-update knows Homebrew installs: keg paths, current keg via opt/, PATH
 	// A prefix that has neither opt link: the keg's own formula (no host state involved).
 	assert.equal(currentPackageDir("/nonexistent-prefix/Cellar/tim-agent/0.8.65/libexec/node_modules/tim-agent"), "/nonexistent-prefix/opt/tim-agent/libexec/node_modules/tim-agent");
 	assert.equal(currentPackageDir("/u/.local/node/lib/node_modules/tim-agent"), "/u/.local/node/lib/node_modules/tim-agent");
-	// A brew prefix whose bin/tim-agent is Homebrew's, plus the old npm copy in the same prefix.
+	// A brew prefix whose bin/ta is Homebrew's, plus the old npm copy in the same prefix.
 	const pre = mkdtempSync(join(tmpdir(), "brew-"));
 	const keg = join(pre, "Cellar", "tim-agent", "0.8.65");
 	mkdirSync(join(keg, "bin"), { recursive: true });
@@ -333,22 +333,22 @@ test("self-update knows Homebrew installs: keg paths, current keg via opt/, PATH
 	mkdirSync(join(npmPkg, "dist"), { recursive: true });
 	writeFileSync(join(npmPkg, "dist", "cli.js"), "");
 	mkdirSync(join(pre, "bin"));
-	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.65", "bin", "ta"), join(pre, "bin", "tim-agent"));
+	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.65", "bin", "ta"), join(pre, "bin", "ta"));
 	const npmOnly = mkdtempSync(join(tmpdir(), "npm-"));
 	mkdirSync(join(npmOnly, "lib", "node_modules", "tim-agent", "dist"), { recursive: true });
 	writeFileSync(join(npmOnly, "lib", "node_modules", "tim-agent", "dist", "cli.js"), "");
 	mkdirSync(join(npmOnly, "bin"));
-	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(npmOnly, "bin", "tim-agent"));
+	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(npmOnly, "bin", "ta"));
 	// A tab still running the old npm copy in the brew prefix: npm there, brew from PATH, npm-only too.
 	const r = allInstalls({ PATH: [join(npmOnly, "bin"), join(pre, "bin")].join(":") }, npmPkg);
 	assert.deepEqual(r, { npm: [pre, npmOnly], brew: [pre] });
 	assert.deepEqual(installs({ PATH: join(pre, "bin") }, npmPkg), [pre], "installs() stays npm-only");
-	assert.equal(binTakenOver(pre), true, "brew owns bin/tim-agent: update the npm leftover with --no-bin-links");
+	assert.equal(binTakenOver(pre), true, "brew owns bin/ta: update the npm leftover with --no-bin-links");
 	assert.equal(binTakenOver(npmOnly), false);
-	// An old tab's npm /update took bin/tim-agent back: still a brew install, via opt/tim-agent.
+	// An old tab's npm /update took bin/ta back: still a brew install, via opt/tim-agent.
 	const { rmSync } = await import("node:fs");
-	rmSync(join(pre, "bin", "tim-agent"));
-	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(pre, "bin", "tim-agent"));
+	rmSync(join(pre, "bin", "ta"));
+	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(pre, "bin", "ta"));
 	assert.deepEqual(allInstalls({ PATH: join(pre, "bin") }, npmPkg), { npm: [pre], brew: [] }, "no opt link: npm only");
 	mkdirSync(join(pre, "opt"));
 	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.65"), join(pre, "opt", "tim-agent"));
@@ -365,14 +365,11 @@ test("self-update keeps Homebrew's bin links when updating the npm leftover in t
 	mkdirSync(join(pre, "bin"));
 	const brewTa = join("..", "Cellar", "tim-agent", "0.8.66", "bin", "ta");
 	symlinkSync(brewTa, join(pre, "bin", "ta"));
-	symlinkSync(join("..", "Cellar", "tim-agent", "0.8.66", "bin", "tim-agent"), join(pre, "bin", "tim-agent"));
 	const restore = keepBinLinks(pre);
 	rmSync(join(pre, "bin", "ta")); // what npm i -g --no-bin-links did
-	rmSync(join(pre, "bin", "tim-agent"));
-	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(pre, "bin", "tim-agent")); // or took it back
+	symlinkSync(join("..", "lib", "node_modules", "tim-agent", "dist", "cli.js"), join(pre, "bin", "ta")); // or took it back
 	restore();
 	assert.equal(readlinkSync(join(pre, "bin", "ta")), brewTa);
-	assert.equal(readlinkSync(join(pre, "bin", "tim-agent")), join("..", "Cellar", "tim-agent", "0.8.66", "bin", "tim-agent"));
 	const empty = mkdtempSync(join(tmpdir(), "nobin-"));
 	keepBinLinks(empty)();
 	assert.equal(existsSync(join(empty, "bin", "ta")), false, "nothing to restore: nothing created");
@@ -420,11 +417,10 @@ test("pinDependencies: skipped without a shrinkwrap (older releases); with one i
 });
 
 test("Homebrew: formula ta in tap dev0psai/ta; the old tim-agent formula is retired only when no process runs from it", async () => {
-	const { BREW_TAP, BREW_FORMULA, OLD_FORMULA, OLD_BREW_TAPS, kegTap, optDir, retireOldFormula, currentPackageDir } = await import("../src/selfupdate.ts");
+	const { BREW_TAP, BREW_FORMULA, OLD_FORMULA, kegTap, optDir, retireOldFormula, currentPackageDir } = await import("../src/selfupdate.ts");
 	assert.equal(BREW_TAP, "dev0psai/ta");
 	assert.equal(BREW_FORMULA, "ta");
 	assert.equal(OLD_FORMULA, "tim-agent");
-	assert.deepEqual(OLD_BREW_TAPS, ["dev0psai/tim-agent", "bikboy/tim-agent"]);
 	if (process.platform === "win32") return;
 	const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync } = await import("node:fs");
 	const { join } = await import("node:path");
@@ -440,7 +436,7 @@ test("Homebrew: formula ta in tap dev0psai/ta; the old tim-agent formula is reti
 	assert.equal(kegTap(pre), "dev0psai/tim-agent");
 	assert.equal(currentPackageDir(join(pre, "Cellar", "tim-agent", "0.8.75", "libexec", "node_modules", "tim-agent")), join(pre, "opt", "tim-agent", "libexec", "node_modules", "tim-agent"));
 	const calls: string[][] = [];
-	const brew = async (a: string[]) => (calls.push(a), a[0] === "tap" ? "dev0psai/tim-agent\ndev0psai/ta\n" : "");
+	const brew = async (a: string[]) => (calls.push(a), "");
 	assert.equal(await retireOldFormula(pre, { ps: "", brew }), "", "no ta formula yet: nothing retired");
 	// ta installed next to it.
 	mkdirSync(join(pre, "Cellar", "ta", "0.8.76"), { recursive: true });
@@ -451,7 +447,7 @@ test("Homebrew: formula ta in tap dev0psai/ta; the old tim-agent formula is reti
 	assert.equal(await retireOldFormula(pre, { ps: tab, brew }), "kept", "a tab still runs the old formula");
 	assert.deepEqual(calls, []);
 	assert.equal(await retireOldFormula(pre, { ps: "/bin/zsh", brew }), "removed");
-	assert.deepEqual(calls, [["uninstall", "--force", "--ignore-dependencies", "tim-agent"], ["tap"], ["untap", "dev0psai/tim-agent"]]);
+	assert.deepEqual(calls, [["uninstall", "--force", "--ignore-dependencies", "tim-agent"]]);
 });
 
 test("update is needed while any install is behind: an npm copy on another version, or Homebrew still on the old tim-agent formula", async () => {

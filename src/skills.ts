@@ -133,7 +133,7 @@ export function expandSkillCommand(input: string, skills: Skill[]): string | und
 
 /**
  * Which skills are advertised in the prompt (all stay usable via /skill:name).
- * TIM_AGENT_SKILLS: unset = all, "0" = none, "a,b" = only these.
+ * TA_SKILLS: unset = all, "0" = none, "a,b" = only these.
  */
 export function selectSkills(all: Skill[], spec: string | undefined): Skill[] {
 	if (spec === undefined || spec === "") return all;

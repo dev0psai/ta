@@ -45,9 +45,9 @@ before(async () => {
 		join(dir, "models.json"),
 		JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 100_000, maxTokens: 1000, reasoning: false }] } } }),
 	);
-	process.env.TIM_AGENT_PI_DIR = dir;
-	process.env.TIM_AGENT_HINDSIGHT = "0";
-	process.env.TIM_AGENT_PLUGINS = "";
+	process.env.TA_PI_DIR = dir;
+	process.env.TA_HINDSIGHT = "0";
+	process.env.TA_PLUGINS = "";
 });
 
 after(() => server.close());
@@ -93,8 +93,8 @@ test("retry: a non-retryable 400 is not retried", async () => {
 	plan = [];
 });
 
-test("retry: gives up after TIM_AGENT_RETRIES attempts", async () => {
-	process.env.TIM_AGENT_RETRIES = "1";
+test("retry: gives up after TA_RETRIES attempts", async () => {
+	process.env.TA_RETRIES = "1";
 	try {
 		plan = ["drop", "drop", "ok"];
 		calls = 0;
@@ -105,7 +105,7 @@ test("retry: gives up after TIM_AGENT_RETRIES attempts", async () => {
 		assert.equal(retries.length, 1);
 		assert.equal((rt.agent.state.messages.at(-1) as { stopReason?: string }).stopReason, "error");
 	} finally {
-		delete process.env.TIM_AGENT_RETRIES;
+		delete process.env.TA_RETRIES;
 		plan = [];
 	}
 });

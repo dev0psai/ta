@@ -73,8 +73,6 @@ export const BREW_TAP = "dev0psai/ta";
 export const BREW_FORMULA = "ta";
 /** The formula's name before the rename; an install of it moves to BREW_FORMULA on the next update. */
 export const OLD_FORMULA = "tim-agent";
-/** Taps of the old formula, untapped once nothing from them is installed. */
-export const OLD_BREW_TAPS = ["dev0psai/tim-agent", "bikboy/tim-agent"];
 
 /** <prefix>/opt/<formula> of the installed formula: ta, else the old tim-agent; undefined when neither. */
 export function optDir(prefix: string): string | undefined {
@@ -179,10 +177,10 @@ function processList(ignorePid?: number): string | undefined {
 }
 
 /**
- * After the move to the ta formula: uninstall the old tim-agent formula once no process runs from
- * its kegs (running tabs keep it until they restart; the next update or relaunch tries again), then
- * untap the old taps. Never touches the ta formula's links: `brew link --overwrite ta` made bin/ta
- * and bin/tim-agent ta's, and uninstalling tim-agent leaves them. Returns what it did ("" = nothing).
+ * Uninstall the old tim-agent formula (an install that predates the rename and has since moved to
+ * ta) once no process runs from its kegs (running tabs keep it until they restart; the next update
+ * or relaunch tries again). Never touches the ta formula's links: uninstalling tim-agent leaves
+ * them. Returns what it did ("" = nothing).
  */
 export async function retireOldFormula(prefix: string, o: { ps?: string; ignorePid?: number; brew?: (args: string[]) => Promise<string> } = {}): Promise<string> {
 	if (process.platform === "win32") return "";
@@ -193,20 +191,18 @@ export async function retireOldFormula(prefix: string, o: { ps?: string; ignoreP
 	const benv = { HOMEBREW_NO_AUTO_UPDATE: "1", HOMEBREW_NO_ENV_HINTS: "1" };
 	const brew = o.brew ?? ((args: string[]) => run(join(prefix, "bin", "brew"), args, { env: benv }));
 	await brew(["uninstall", "--force", "--ignore-dependencies", OLD_FORMULA]);
-	const taps = (await brew(["tap"]).catch(() => "")).split("\n").map((t) => t.trim());
-	for (const t of OLD_BREW_TAPS) if (taps.includes(t)) await brew(["untap", t]).catch(() => {});
 	return "removed";
 }
 
 /**
- * True when <prefix>/bin/tim-agent exists and belongs to something else (a Homebrew link):
+ * True when <prefix>/bin/ta exists and belongs to something else (a Homebrew link):
  * the npm copy in that prefix is a leftover that running tabs still use. Update it with
  * --no-bin-links so npm does not take the command back from Homebrew.
  */
 export function binTakenOver(prefix: string, platform: string = process.platform): boolean {
 	if (platform === "win32") return false;
 	try {
-		return realpathSync(join(prefix, "bin", "tim-agent")) !== realpathSync(join(packageDir(prefix, platform), "dist", "cli.js"));
+		return realpathSync(join(prefix, "bin", "ta")) !== realpathSync(join(packageDir(prefix, platform), "dist", "cli.js"));
 	} catch {
 		return false;
 	}
@@ -220,7 +216,7 @@ export function binTakenOver(prefix: string, platform: string = process.platform
 export function keepBinLinks(prefix: string, platform: string = process.platform): () => void {
 	if (platform === "win32") return () => {};
 	const saved: Array<[string, string]> = [];
-	for (const cmd of ["ta", "tim-agent"]) {
+	for (const cmd of ["ta"]) {
 		const link = join(prefix, "bin", cmd);
 		try {
 			saved.push([link, readlinkSync(link)]);
@@ -396,7 +392,7 @@ export function allInstalls(env: NodeJS.ProcessEnv = process.env, running: strin
 		} catch {}
 	};
 	for (const d of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-		const bin = join(d, "tim-agent");
+		const bin = join(d, "ta");
 		if (!existsSync(bin)) continue;
 		try {
 			// npm: …/<package>/dist/cli.js -> …/<package>. Homebrew: …/Cellar/<formula>/<v>/bin/ta.
@@ -549,9 +545,9 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			log(`installing into ${prefix}…`);
 			const npm = npmFor(prefix);
 			const takenOver = binTakenOver(prefix);
-			// The package changes name (tim-agent -> ta): npm refuses to take over the old package's
-			// bin links (ta, tim-agent) without --force. The old package stays next to the new one
-			// (running tabs load from it) and is removed by retireOldPackage once nothing does.
+			// The package changed name (tim-agent -> ta): npm refuses to take over an old install's bin
+			// links without --force. The old package stays next to the new one (running tabs load from
+			// it) and is removed by retireOldPackage once nothing does.
 			const renaming = !existsSync(join(packageDir(prefix, process.platform, newName), "package.json")) && existsSync(join(packageDir(prefix), "package.json"));
 			const links = takenOver ? ["--no-bin-links"] : renaming ? ["--force"] : [];
 			const restoreLinks = takenOver ? keepBinLinks(prefix) : () => {};

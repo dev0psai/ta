@@ -52,7 +52,7 @@ function keychainKey(): string | undefined {
 }
 
 export function loadHindsight(env: NodeJS.ProcessEnv = process.env): HindsightConfig | undefined {
-	if (env.TIM_AGENT_HINDSIGHT === "0") return undefined;
+	if (env.TA_HINDSIGHT === "0") return undefined;
 	const path = env.HINDSIGHT_CONFIG || join(homedir(), ".hindsight", "config");
 	if (!existsSync(path)) return undefined;
 	const c = parseConfigText(readFileSync(path, "utf8"));

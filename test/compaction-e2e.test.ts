@@ -67,8 +67,8 @@ before(async () => {
 		JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 10_000, maxTokens: 1000, reasoning: false }] } } }),
 	);
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ compaction: { reserveTokens: 2000, keepRecentTokens: 1500 } }));
-	process.env.TIM_AGENT_PI_DIR = dir;
-	process.env.TIM_AGENT_HINDSIGHT = "0";
+	process.env.TA_PI_DIR = dir;
+	process.env.TA_HINDSIGHT = "0";
 });
 
 after(() => server.close());
@@ -116,9 +116,9 @@ test("mid-run: a tool loop crosses the threshold, compacts between turns, finish
 	assert.equal(c.systemMessage.role, "system");
 	// Reload matches memory: system, summary, kept... and the final answer is kept.
 	// Rules refresh off: rt() uses a fresh cwd, whose (absent) rules would differ.
-	process.env.TIM_AGENT_RULES_REFRESH = "0";
+	process.env.TA_RULES_REFRESH = "0";
 	const re = rt(r.session.id);
-	delete process.env.TIM_AGENT_RULES_REFRESH;
+	delete process.env.TA_RULES_REFRESH;
 	const roles = re.agent.state.messages.map((m) => m.role);
 	assert.deepEqual(roles.slice(0, 2), ["system", "user"]);
 	assert.equal(re.agent.state.messages.length, r.agent.state.messages.length);
@@ -195,7 +195,7 @@ test("summarizer failure leaves the session untouched and the run goes on", asyn
 });
 
 test("summarizer: a transient failure is retried and the compaction completes", async () => {
-	process.env.TIM_AGENT_RETRIES = "2";
+	process.env.TA_RETRIES = "2";
 	try {
 		reset([{ tool: { name: "read", args: { path: "big.txt" } }, prompt: 9000 }, { text: "done after retry", prompt: 2000 }]);
 		summaryScript = [{ status: 502, error: "bad gateway: upstream connect error" }];
@@ -205,7 +205,7 @@ test("summarizer: a transient failure is retried and the compaction completes", 
 		assert.equal(entries(r.session.path).filter((e) => e.type === "compaction").length, 1);
 		assert.equal(seen.filter((s) => s.summary).length, 2, "summary asked twice");
 	} finally {
-		delete process.env.TIM_AGENT_RETRIES;
+		delete process.env.TA_RETRIES;
 		summaryScript = [];
 	}
 });

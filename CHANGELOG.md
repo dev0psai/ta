@@ -1,0 +1,25 @@
+# Changelog
+
+Release notes for every version are also on https://github.com/dev0psai/ta/releases.
+
+## 0.9.0
+
+Rename cleanup. ta was called tim-agent until 0.8.75; this release drops what was kept for that
+change.
+
+- **`TA_*` is now the only spelling in the code.** It used to read `TIM_AGENT_*` internally and
+  copy `TA_*` to it at start. Old names still work: `TIM_AGENT_X` is read as `TA_X` when `TA_X` is
+  not set (and `PI_CODING_AGENT_DIR` as `TA_AGENT_DIR`), and `TA_X` is still exported as
+  `TIM_AGENT_X` to child processes (scripts, the tsm server that started an older ta). Both can go
+  in a later release.
+- **`tim-agent` command removed** from new installs (npm `bin`, the Homebrew formula). Installs that
+  already had it keep the old file until they are reinstalled; use `ta`.
+- **Old taps no longer untapped automatically** (`dev0psai/tim-agent` and `bikboy/tim-agent` are
+  archived; nothing taps them). The old `tim-agent` Homebrew formula and npm package are still
+  removed once no tab runs them.
+- **Extension API:** pi 1.10's `ctx.ui.setTitle`, `setWorkingMessage`, `setWorkingVisible`,
+  `setHiddenThinkingLabel`, `get/setToolsExpanded`, `pasteToEditor`, `getAllThemes`, and
+  `ctx.hasPendingMessages()`. README lists what is still missing.
+- **Plugins load faster and leaner:** the alias hook no longer re-enters itself (about 20 MB and
+  200 ms less per tab with TypeScript plugins).
+- Release notes link this repo's Windows installer; `winget install DevOpsAI.ta`.

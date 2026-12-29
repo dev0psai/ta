@@ -5,12 +5,18 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { cacheDir, defaultConfigDir, mapEnv, migrateConfigDir } from "../src/naming.ts";
 
-test("TA_* variables are read as TIM_AGENT_* (TA_ wins); TIM_AGENT_* alone still works", () => {
+test("old TIM_AGENT_* names are read as TA_* (TA_ wins) and still exported for children", () => {
 	const env: NodeJS.ProcessEnv = { TA_MODEL: "main", TIM_AGENT_MODEL: "old", TIM_AGENT_THEME: "pi", OTHER: "x" };
-	assert.deepEqual(mapEnv(env), ["TA_MODEL"]);
-	assert.equal(env.TIM_AGENT_MODEL, "main", "TA_ wins");
-	assert.equal(env.TIM_AGENT_THEME, "pi", "old name alone unchanged");
+	assert.deepEqual(mapEnv(env), ["TA_MODEL", "TA_THEME"]);
+	assert.equal(env.TA_MODEL, "main", "TA_ wins");
+	assert.equal(env.TA_THEME, "pi", "old name alone is read as TA_*");
+	assert.equal(env.TIM_AGENT_MODEL, "main", "children see the old name of TA_*");
 	assert.equal(env.OTHER, "x");
+	// PI_* spelling of a few names (TA_AGENT_DIR <- PI_CODING_AGENT_DIR).
+	const env2: NodeJS.ProcessEnv = { PI_CODING_AGENT_DIR: "/pi/agent" };
+	mapEnv(env2);
+	assert.equal(env2.TA_AGENT_DIR, "/pi/agent");
+	assert.equal(env2.PI_CODING_AGENT_DIR, "/pi/agent", "still exported under the old name");
 });
 
 test("config folder: ~/.config/ta, created once from ~/.config/tim-agent (a copy; the old one stays)", () => {

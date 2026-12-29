@@ -33,11 +33,11 @@ export interface UserSettings {
 }
 
 export function configDir(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_CONFIG_DIR || defaultConfigDir();
+	return env.TA_CONFIG_DIR || defaultConfigDir();
 }
 
 export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_SETTINGS || join(configDir(env), "settings.json");
+	return env.TA_SETTINGS || join(configDir(env), "settings.json");
 }
 
 export function loadUserSettings(env: NodeJS.ProcessEnv = process.env): UserSettings {
@@ -56,7 +56,7 @@ export function saveUserSettings(patch: Partial<UserSettings>, env: NodeJS.Proce
 	writeFileSync(p, `${JSON.stringify(next, null, 2)}\n`);
 	// tsm (and ta versions before the rename) read ~/.config/tim-agent/settings.json: keep it in
 	// step while that folder exists, so a theme picked here still reaches them.
-	if (!env.TIM_AGENT_SETTINGS && !env.TIM_AGENT_CONFIG_DIR) {
+	if (!env.TA_SETTINGS && !env.TA_CONFIG_DIR) {
 		const legacy = join(homedir(), ".config", "tim-agent", "settings.json");
 		if (legacy !== p && existsSync(dirname(legacy))) {
 			try {
@@ -102,8 +102,8 @@ export function removeApiKey(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export function isTrusted(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
 	// -a / -na for this run (--approve / --no-approve).
-	if (env.TIM_AGENT_TRUST === "1") return true;
-	if (env.TIM_AGENT_TRUST === "0") return false;
+	if (env.TA_TRUST === "1") return true;
+	if (env.TA_TRUST === "0") return false;
 	if ((loadUserSettings(env).trustedProjects ?? []).includes(cwd)) return true;
 	// Trust decisions in the data folder (trust.json: { "<folder>": true|false }).
 	try {
@@ -130,7 +130,7 @@ export function defaultProjectTrust(env: NodeJS.ProcessEnv = process.env): "ask"
 
 /** True when the folder's trust was decided (ta's list, the data folder's trust.json, -a/-na). */
 export function trustDecided(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
-	if (env.TIM_AGENT_TRUST === "1" || env.TIM_AGENT_TRUST === "0") return true;
+	if (env.TA_TRUST === "1" || env.TA_TRUST === "0") return true;
 	if ((loadUserSettings(env).trustedProjects ?? []).includes(cwd)) return true;
 	try {
 		const dir = dataDir(env);
