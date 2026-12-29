@@ -289,10 +289,10 @@ jobs:
             grep -q "main/$f\"" "$tap/Formula/$formula"
             grep -q "sha256 \"$sha\"" "$tap/Formula/$formula"
             # main keeps the last 3 versions (older ones stay in the tap's GitHub Releases).
-            (cd "$tap" && for f in ta-*.tgz tim-agent-*.tgz; do [ -f "$f" ] && echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)\.tgz$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
+            (cd "$tap" && for f in ta-*.tgz tim-agent-*.tgz; do [ -f "$f" ] || continue; echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)\.tgz$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
             # Installers: ta-X.Y.Z-setup.exe (and the older tim-agent-X.Y.Z-setup.exe); keep the 3 newest
             # versions whatever the name, remove the rest with their .sha256 (when there is one).
-            (cd "$tap/windows" && for f in ta-*-setup.exe tim-agent-*-setup.exe; do [ -f "$f" ] && echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)-setup\.exe$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
+            (cd "$tap/windows" && for f in ta-*-setup.exe tim-agent-*-setup.exe; do [ -f "$f" ] || continue; echo "$(echo "$f" | sed -E 's/^(ta|tim-agent)-([0-9.]+)-setup\.exe$/\2/') $f"; done | sort -V -k1,1 | head -n -3 | while read -r _ old; do git rm -q --ignore-unmatch "$old" "$old.sha256"; done)
             (
               cd "$tap"
               git add -A
