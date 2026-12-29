@@ -5,7 +5,7 @@
 // queue size and the ai-quota lanes.
 //
 // Typing while the agent works queues the message: Enter steers (delivered
-// after the current tool batch, like pi), Alt+Enter queues a follow-up (after
+// after the current tool batch), Alt+Enter queues a follow-up (after
 // the run would stop). Esc aborts the run; Ctrl+C clears the editor, twice
 // quits; Ctrl+D on an empty editor quits. /model without an argument opens a
 // picker. With TIM_AGENT_CONFIRM=1, risky commands open a y/n dialog.
@@ -86,12 +86,13 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { TsmEvents } from "./tsm-events.ts";
+import { TerminalReporter } from "./terminal.ts";
 
-// Every colour comes from pi's theme (theme.ts): same tokens pi uses for the
+// Every colour comes from the theme (theme.ts): the standard tokens for the
 // same element. The short names below are roles, not literal colours.
 const th = getTheme();
-/** tim-agent's own layout (default theme). TIM_AGENT_THEME=pi (or any pi theme) gives pi's look. */
-const TIM = th.name === "tim";
+/** ta's own layout (default theme "ta"). Any other theme (dark, light, a theme file) gives the boxed look. */
+const TIM = th.name === "ta"; // ta's own look (status lines, rails, spinner) vs boxed tool blocks
 const SPINNER = TIM ? { frames: ["◐", "◓", "◑", "◒"], intervalMs: 120 } : undefined;
 const dim = (s: string) => th.fg("dim", s);
 const bold = th.bold;
@@ -133,7 +134,7 @@ const COMMANDS = [
 	{ name: "thinking", description: "set thinking level", argumentHint: "off|low|medium|high|max" },
 	{ name: "compact", description: "summarize older context now", argumentHint: "[focus]" },
 	{ name: "context", description: "show context use" },
-	{ name: "plugins", description: "list, enable or disable pi plugins", argumentHint: "[on|off <name>]" },
+	{ name: "plugins", description: "list, enable or disable extensions", argumentHint: "[on|off <name>]" },
 	{ name: "name", description: "set the session name", argumentHint: "<name>" },
 	{ name: "session", description: "show session id and file" },
 	{ name: "update", description: "install the latest ta and reopen this session with it", argumentHint: "[--force]" },
@@ -143,7 +144,7 @@ const COMMANDS = [
 	{ name: "tree", description: "move to another point of this session (branches)" },
 	{ name: "fork", description: "new session from an earlier message of this one" },
 	{ name: "clone", description: "copy this session into a new one, same position" },
-	{ name: "import", description: "open a pi/ta session file (.jsonl)", argumentHint: "<path>" },
+	{ name: "import", description: "open a session file (.jsonl)", argumentHint: "<path>" },
 	{ name: "copy", description: "copy the last answer to the clipboard" },
 	{ name: "export", description: "save this session as HTML (default) or .jsonl", argumentHint: "[path]" },
 	{ name: "share", description: "upload this session as a secret GitHub gist (HTML)" },
@@ -177,7 +178,7 @@ export function installDir(url: string = import.meta.url): string {
 	return fileURLToPath(new URL("..", url)).replace(/[\\/]$/, "");
 }
 
-/** /model gets an inline list of models while typing (like pi), filtered by the typed prefix. */
+/** /model gets an inline list of models while typing, filtered by the typed prefix. */
 export function modelCommands<T extends { name: string }>(cmds: T[], ids: () => string[], current: () => string) {
 	return cmds.map((c) =>
 		c.name !== "model"
@@ -228,7 +229,7 @@ export function looksBinary(t: string): boolean {
 }
 
 /**
- * Tool block body, like pi's renderers: bash shows the last 5 output lines,
+ * Tool block body: bash shows the last 5 output lines,
  * read/write the first 10, edit a -/+ diff; then "Took Xs". Each line is cut
  * to the width so the preview never wraps past its line budget.
  */
@@ -251,7 +252,7 @@ export function toolBody(
 		const l = lines(output).slice(0, 5);
 		out.push("", ...l.map((x) => th.fg("error", cut(x))));
 	} else if (name === "bash") {
-		// The model gets "[exit 0]"; pi hides it on success, so the preview does too.
+		// The model gets "[exit 0]"; the preview hides it on success.
 		const shown = output.replace(/\s*\[exit 0\]\s*$/, "").trim();
 		const l = shown ? lines(shown) : [];
 		if (l.length) {
@@ -326,20 +327,20 @@ class Footer extends TruncatedText {
 	override invalidate(): void {}
 }
 
-/** Shell-quote like pi's quoteIfNeeded. */
+/** Shell-quote a word only when it needs it. */
 function shQuote(v: string): string {
 	return v.length > 0 && !/[^a-zA-Z0-9_\-./~:@]/.test(v) ? v : `'${v.replace(/'/g, "'\\''")}'`;
 }
 
 /**
- * The command that reopens this session, as pi prints it on quit: the id when
+ * The command that reopens this session, printed on quit: the id when
  * the file is under the sessions root (found from any folder), else the path.
  * Undefined for --no-session or a session never written to disk.
  */
 export function resumeHint(rt: Pick<Runtime, "session">, root = sessionsRootOf()): string | undefined {
 	const s = rt.session as { ephemeral?: boolean; path: string; id: string; getEntryStubs?: () => Array<{ type: string }> };
 	if (s.ephemeral || !s.path || !existsSync(s.path)) return undefined;
-	// Nothing said yet: /resume would not list it either (pi writes no file until then).
+	// Nothing said yet: /resume would not list it either (no file is written until then).
 	if (s.getEntryStubs && !s.getEntryStubs().some((e) => e.type === "message")) return undefined;
 	const underRoot = resolve(s.path).startsWith(resolve(root) + sep);
 	const bin = process.env.TIM_AGENT_BIN || "ta";
@@ -394,10 +395,10 @@ export async function runTui(
 		const write = terminal.write.bind(terminal);
 		terminal.write = (data: string) => write(wrapKittyForConpty(data));
 	}
-	// pi settings that shape the UI (agent-dir settings.json).
+	// Settings that shape the UI (the data folder's settings.json).
 	const ps = piSettings();
-	// pi's tuiMode: fullscreen (alternate screen, scrollable transcript, search, mouse) or regular.
-	// --tui-mode (TIM_AGENT_TUI_MODE), then tim-agent's own setting, then pi's tuiMode; default fullscreen, as in pi.
+	// tuiMode: fullscreen (alternate screen, scrollable transcript, search, mouse) or regular.
+	// --tui-mode (TA_TUI_MODE), then ta's own setting, then the settings.json tuiMode; default fullscreen.
 	const tuiMode = (process.env.TIM_AGENT_TUI_MODE || loadUserSettings().tuiMode || (typeof ps.tuiMode === "string" ? ps.tuiMode : "") || "fullscreen") === "regular" ? "regular" : "fullscreen";
 	const fs = (ps.fullscreen ?? {}) as Record<string, unknown>;
 	const tui: TUI =
@@ -427,14 +428,14 @@ export async function runTui(
 	if (ps.showHardwareCursor === true || process.env.PI_HARDWARE_CURSOR === "1") tui.setShowHardwareCursor(true);
 	const shrink = (ps.terminal as { clearOnShrink?: boolean } | undefined)?.clearOnShrink ?? process.env.PI_CLEAR_ON_SHRINK === "1";
 	if (shrink) tui.setClearOnShrink(true);
-	// pi's outputPad: horizontal padding of transcript blocks (0 or 1).
+	// outputPad: horizontal padding of transcript blocks (0 or 1).
 	const PAD = ps.outputPad === 0 ? 0 : 1;
 	const codeIndent = (ps.markdown as { codeBlockIndent?: string } | undefined)?.codeBlockIndent;
 	if (typeof codeIndent === "string") mdTheme.codeBlockIndent = codeIndent;
 	const transcript = new Container();
 	const status = new Container(); // spinner lives here while working
 	const editor = new Editor(tui, editorTheme, { paddingX: clampInt(ps.editorPaddingX, 0, 3, 1), autocompleteMaxVisible: clampInt(ps.autocompleteMaxVisible, 3, 20, 5) });
-	// pi: editor border colour follows the thinking level (thinkingOff … thinkingMax).
+	// The editor border colour follows the thinking level (thinkingOff … thinkingMax).
 	const thinkingBorder = () => {
 		const lvl = String(rt.agent.state.thinkingLevel ?? "off");
 		const token = `thinking${lvl.charAt(0).toUpperCase()}${lvl.slice(1)}`;
@@ -453,14 +454,14 @@ export async function runTui(
 						window: rt.agent.state.model.contextWindow,
 						queued: rt.agent.peekQueuedMessages().length,
 						update,
-						// pi extension statuses (ai-quota), sorted by key like pi's footer.
+						// Extension statuses (ai-quota), sorted by key.
 						quota: rt.plugins ? [...rt.plugins.statuses.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v).join(" ") : "",
 					},
 					1000,
 				)
 			: "",
 	);
-	// Plugin widgets (pi's setWidget, placement belowEditor).
+	// Plugin widgets (setWidget, placement belowEditor).
 	const widgets = new Map<string, Text>();
 	const widgetBox = new Container();
 	tui.addChild(transcript);
@@ -468,7 +469,7 @@ export async function runTui(
 	tui.addChild(editor);
 	tui.addChild(widgetBox);
 	tui.addChild(footer);
-	// Fullscreen: the transcript scrolls in a view, the editor dock stays fixed below (pi's chat viewport).
+	// Fullscreen: the transcript scrolls in a view, the editor dock stays fixed below (chat viewport).
 	if (isViewportTUI(tui)) {
 		const scrollbar = ((ps.fullscreenScrollbar ?? fs.scrollbar) as "hidden" | "auto" | "always" | undefined) ?? "auto";
 		const view = new ScrollView(transcript, { follow: "end", primary: true, overscroll: "chain", scrollbar, scrollbarTrackStyle: (t) => th.fg("borderMuted", t), scrollbarThumbStyle: (t) => th.fg("muted", t) });
@@ -484,7 +485,7 @@ export async function runTui(
 		]));
 	}
 	tui.setFocus(editor);
-	// pi's fullscreenExitOutput "transcript" (default): after leaving the alternate screen,
+	// fullscreenExitOutput "transcript" (default): after leaving the alternate screen,
 	// the conversation is printed to the terminal so it stays in the scrollback.
 	const leaveTranscript = () => {
 		if (tuiMode !== "fullscreen" || ps.fullscreenExitOutput === "resume-hint" || !process.stdout.isTTY) return;
@@ -500,14 +501,14 @@ export async function runTui(
 	const md = (text: string, messageType: string, isStreaming = false) => {
 		const availableWidth = terminal.columns - 2 * PAD - 2;
 		const t = rt?.plugins?.markdownTransformers.size ? rt.plugins.transformMarkdown(text, { messageType, isStreaming, availableWidth }) : text;
-		// pi's Mermaid diagrams (markdown.mermaid), after extension transformers.
+		// Mermaid diagrams (markdown.mermaid), after extension transformers.
 		return renderMermaid(t, { mode: mermaidMode(ps), messageType, isStreaming, availableWidth, theme: th });
 	};
 	const note = (s: string) => {
 		transcript.addChild(new Text(s, PAD, 0));
 		tui.requestRender();
 	};
-	// pi's inline images (terminal.showImages, terminal.imageWidthCells): Kitty / iTerm2 / Ghostty
+	// inline images (terminal.showImages, terminal.imageWidthCells): Kitty / iTerm2 / Ghostty
 	// draw the picture; other terminals get a one-line placeholder from pi-tui.
 	const termSettings = (ps.terminal ?? {}) as { showImages?: boolean; imageWidthCells?: number; imageHeightCells?: number };
 	const showImages = termSettings.showImages !== false;
@@ -562,9 +563,9 @@ export async function runTui(
 		else transcript.addChild(new Text(th.fg("userMessageText", s), PAD, 1, (l) => th.bg("userMessageBg", l)));
 		tui.requestRender();
 	};
-	// Tool call: pi's tool box (pending grey, then green on success / red on error).
+	// Tool call: tool box (pending grey, then green on success / red on error).
 	const toolBoxes = new Map<string, { box: Text; label: string; args: Record<string, unknown>; start: number; live: string }>();
-	// Finished tool blocks, for Ctrl+O (expand/fold all tool output, pi's app.tools.expand).
+	// Finished tool blocks, for Ctrl+O (expand/fold all tool output, app.tools.expand).
 	let expandTools = false;
 	const doneTools: Array<{ box: Text; label: string; args: Record<string, unknown>; name: string; output: string; isError: boolean; ms: number }> = [];
 	const drawDone = (d: (typeof doneTools)[number]) => {
@@ -574,7 +575,7 @@ export async function runTui(
 			: toolBody(d.name, d.args, d.output, { isError: d.isError, ms: d.ms, width });
 		d.box.setText(TIM ? timToolBlock(d.label, body, d.isError) : [d.label, ...body].join("\n"));
 	};
-	/** A `!command` the user ran (pi bashExecution), drawn like a bash tool block. */
+	/** A `!command` the user ran (bashExecution), drawn like a bash tool block. */
 	const bashBlock = (b: { command: string; output: string; exitCode?: number; cancelled?: boolean; excludeFromContext?: boolean }, ms: number, box?: Text) => {
 		const isError = !!b.cancelled || (b.exitCode !== undefined && b.exitCode !== 0);
 		const line = truncateToWidth(`${b.excludeFromContext ? "!!" : "!"} ${b.command.split("\n")[0]}`, Math.max(20, terminal.columns - 4));
@@ -592,7 +593,7 @@ export async function runTui(
 		tui.requestRender();
 	};
 	/**
-	 * pi's custom tool rendering: an extension's renderCall / renderResult (or a registerToolRenderer
+	 * custom tool rendering: an extension's renderCall / renderResult (or a registerToolRenderer
 	 * resolver) draws the block. Returns undefined when no extension renders this tool; a slot that is
 	 * missing or throws falls back to the built-in line (call) or text (result).
 	 */
@@ -643,7 +644,7 @@ export async function runTui(
 	};
 	const customToolRows = new Map<string, NonNullable<ReturnType<typeof customTool>>>();
 
-	// Ctrl+T hides the thinking indicator (pi's app.thinking.toggle).
+	// Ctrl+T hides the thinking indicator (app.thinking.toggle).
 	let hideThinking = piSettings().hideThinkingBlock === true;
 	// While a tool runs: elapsed time and the last output lines, redrawn every second
 	// and on new output, so a long command visibly makes progress (or visibly doesn't).
@@ -756,7 +757,7 @@ export async function runTui(
 				}
 				const line = truncateToWidth(toolLine(e.toolName, a), Math.max(20, terminal.columns - 4));
 				const sp = line.indexOf(" ");
-				// pi: bash shows "$ command" in bold; other tools "name" bold + path.
+				// Bash shows "$ command" in bold; other tools "name" bold + path.
 				const label = TIM
 					? timToolLabel(line)
 					: e.toolName === "bash"
@@ -864,7 +865,7 @@ export async function runTui(
 		} catch {}
 	};
 
-	/** Plugin messages shown in the transcript (pi's message renderers). */
+	/** Plugin messages shown in the transcript (message renderers). */
 	const onPluginDisplay = (customType: string, details: unknown, content: unknown, message?: unknown) => {
 		// pi.registerMessageRenderer: the extension draws its own message.
 		const mr = rt?.plugins?.messageRenderers.get(customType);
@@ -921,7 +922,7 @@ export async function runTui(
 		},
 		onLoopGuard: (m) => note(yellow(`  ${m}`)),
 	});
-	// What plugins can do to the UI (pi's ctx.ui editor/input/widget, sendUserMessage, newSession).
+	// What plugins can do to the UI (ctx.ui editor/input/widget, sendUserMessage, newSession).
 	const pluginInput = new Set<(data: string) => { consume?: boolean } | undefined>();
 	const wirePluginUi = () => {
 		// Before the plugin check: a runtime without plugins still warns in the transcript.
@@ -962,7 +963,7 @@ export async function runTui(
 			newSession: async () => {
 				await switchSession({ session: undefined, sessionStore: undefined }, "new session");
 			},
-			// pi ctx.switchSession / fork / navigateTree / shutdown (interactive mode).
+			// ctx.switchSession / fork / navigateTree / shutdown (interactive mode).
 			switchSession: async (path: string) => {
 				if (running) throw new Error("ctx.switchSession: the agent is busy");
 				return { cancelled: !(await switchSession({ session: path, sessionStore: undefined }, `resumed ${shortId(path)}`)) };
@@ -987,7 +988,7 @@ export async function runTui(
 				return { cancelled: false };
 			},
 			shutdown: () => {
-				// pi: deferred until the agent is idle.
+				// Deferred until the agent is idle.
 				const go = () => (running ? setTimeout(go, 200) : quit(false));
 				go();
 			},
@@ -1009,7 +1010,7 @@ export async function runTui(
 
 	// Show the tail of a resumed conversation.
 	/**
-	 * Replay the conversation of the resumed session, as pi does on resume: the
+	 * Replay the conversation of the resumed session: the
 	 * messages the model sees (current branch, from the last compaction on),
 	 * drawn with the live components - your messages, answers, tool calls with
 	 * their output, compaction and branch summaries. `limit` keeps only the last
@@ -1099,7 +1100,7 @@ export async function runTui(
 			if (m.stopReason === "error") note(red(`error: ${m.errorMessage ?? "unknown"}`));
 			if (m.stopReason === "aborted") note(yellow("aborted"));
 		}
-		// pi: older turns live before the last compaction (in the file, reachable with /tree).
+		// Older turns live before the last compaction (in the file, reachable with /tree).
 		const compactions = rt.session.getEntryStubs().filter((e) => e.type === "compaction").length;
 		if (compactions) note(gray(`  session compacted ${compactions === 1 ? "1 time" : `${compactions} times`} · older turns: /tree`));
 		tui.requestRender();
@@ -1107,8 +1108,7 @@ export async function runTui(
 			replaying = false;
 		}
 	};
-	// One line: version and key hints. pi's quietStartup hides its resource listing, which
-	// tim-agent never prints, so this line is what pi's quietStartup "header" keeps.
+	// One line: version and key hints. quietStartup ("header") hides even this line.
 	const banner = () => ps.quietStartup === true ? undefined : note((TIM ? `${th.fg("accent", "◆")} ` : "") + gray(`ta ${version} · session ${rt.session.id.slice(0, 8)} · / for commands · Esc aborts · Ctrl+C twice quits`));
 
 	/**
@@ -1118,7 +1118,7 @@ export async function runTui(
 	 */
 	const switchSession = async (o: Partial<RunOptions>, what: string, reason: "new" | "resume" | "fork" = o.sessionStore ? "fork" : o.session ? "resume" : "new"): Promise<boolean> => {
 		const prev = rt;
-		// pi's session_before_switch / session_before_fork: an extension may cancel.
+		// session_before_switch / session_before_fork: an extension may cancel.
 		if (prev.plugins) {
 			const ev = reason === "fork" ? "session_before_fork" : "session_before_switch";
 			const payload = reason === "fork" ? { entryId: prev.session.leafId, position: what.startsWith("cloned") ? "at" : "before" } : { reason, ...(o.session ? { targetSessionFile: o.session } : {}) };
@@ -1132,7 +1132,7 @@ export async function runTui(
 		try {
 			rt = await Runtime.create(runtimeOpts({ name: undefined, ...keep, ...o, startReason: reason, previousSessionFile: prev.session.path }));
 		} catch (e) {
-			// Could not open the target (locked, open in pi...): back to the previous
+			// Could not open the target (locked, open in another agent...): back to the previous
 			// session (or a fresh one if the previous was never written).
 			const err = (e as Error).message;
 			rt = await Runtime.create(runtimeOpts(existsSync(prev.session.path) ? { session: prev.session.id, sessionStore: undefined, model: undefined, thinking: undefined, name: undefined } : { session: undefined, sessionStore: undefined, ...keep, name: undefined }));
@@ -1156,7 +1156,7 @@ export async function runTui(
 		return true;
 	};
 
-	// Screen first, like pi: the editor and dock show at once and accept typing while plugins,
+	// Screen first: the editor and dock show at once and accept typing while plugins,
 	// MCP and the session load. Enter/shortcuts wait for the runtime (startupInput below).
 	let startupDone = false;
 	const earlyInput = tui.addInputListener((data) => {
@@ -1207,9 +1207,9 @@ export async function runTui(
 	}, { runningDir: currentPackageDir(installDir()) });
 	banner();
 	for (const w of keyWarnings) note(yellow(w));
-	// pi's defaultProjectTrust "ask": a folder with project config and no decision yet. No blocking prompt here.
-	if (defaultProjectTrust() === "ask" && !trustDecided(opts.cwd) && (existsSync(join(opts.cwd, ".pi")) || existsSync(join(opts.cwd, ".agents", "skills"))))
-		note(yellow(`this folder has project config (.pi or .agents/skills) that is not loaded until you trust it: /trust`));
+	// defaultProjectTrust "ask": a folder with project config and no decision yet. No blocking prompt here.
+	if (defaultProjectTrust() === "ask" && !trustDecided(opts.cwd) && (existsSync(join(opts.cwd, ".ta")) || existsSync(join(opts.cwd, ".pi")) || existsSync(join(opts.cwd, ".agents", "skills"))))
+		note(yellow(`this folder has project config (.ta, .pi or .agents/skills) that is not loaded until you trust it: /trust`));
 	// Homebrew: the update left the old keg for the tab that ran it; reopened on the new one,
 	// remove old kegs nothing uses any more (later, off the startup path).
 	const brew = brewOf(installDir());
@@ -1256,7 +1256,10 @@ export async function runTui(
 		tui.stop();
 		leaveTranscript();
 		process.stdout.write(`${gray(`ta ${version} → ${newVersion}: reopening ${saved ? `session ${rt.session.id.slice(0, 8)}` : "a new session"}…`)}\n`);
-		const env = { ...process.env, TIM_AGENT_UPDATED_FROM: version };
+		// The pane token was taken out of process.env (TerminalReporter); the reopened ta is this same
+		// pane's agent, so it gets the token back (tsm's agent channel, OSC 7577 resume).
+		const token = TerminalReporter.paneToken() ?? tsmEvents.paneToken();
+		const env = { ...process.env, TIM_AGENT_UPDATED_FROM: version, ...(token ? { OSC7577_TOKEN: token } : {}) };
 		const execve = (process as unknown as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve;
 		if (execve && process.platform !== "win32") {
 			try {
@@ -1281,7 +1284,7 @@ export async function runTui(
 		else rt.reporter.status("idle");
 		tui.stop();
 		leaveTranscript();
-		// pi prints the resume command after the UI is gone, on its own line so it
+		// The resume command is printed after the UI is gone, on its own line so it
 		// can be selected with a triple-click. Only for a saved session on a tty.
 		const hint = resumeHint(rt);
 		if (hint && process.stdout.isTTY) process.stdout.write(`${gray("To resume this session:")}\n${hint}\n`);
@@ -1367,7 +1370,7 @@ export async function runTui(
 				return true;
 			}
 			case "name":
-				// pi: without an argument, show the current name.
+				// Without an argument, show the current name.
 				if (rest) rt.rename(rest);
 				note(gray(`name: ${rest || rt.session.settings().name || "(none)"}`));
 				return true;
@@ -1481,8 +1484,8 @@ export async function runTui(
 				return true;
 			}
 			case "tree": {
-				// Filters as pi's tree: default (user + assistant), user-only, labeled-only, all (incl. tool results).
-				// pi treeFilterMode: initial filter (no-tools shows as default here).
+				// /tree filters: default (user + assistant), user-only, labeled-only, all (incl. tool results).
+				// treeFilterMode: initial filter (no-tools shows as default here).
 				const fm = ps.treeFilterMode;
 				let filter: "default" | "user" | "labeled" | "all" = fm === "user-only" ? "user" : fm === "labeled-only" ? "labeled" : fm === "all" ? "all" : "default";
 				let pickedId: string | undefined;
@@ -1529,7 +1532,7 @@ export async function runTui(
 					// any other entry becomes the leaf. The next message starts a new branch there.
 					const target = isUser ? e.parentId : e.id;
 					if (target === rt.session.leafId) return true;
-					// pi: leaving a branch can leave a summary of it on the new one.
+					// Leaving a branch can leave a summary of it on the new one.
 					let summarize = loadUserSettings().branchSummary !== false && rt.session.abandonedPath(target).some((x) => x.type === "message");
 					if (summarize) {
 						const ans = await picker("Summarize the branch you are leaving?", [
@@ -1640,11 +1643,11 @@ export async function runTui(
 			}
 			case "settings": {
 				const cur = loadUserSettings();
-				const themeNow = cur.theme ?? "tim";
+				const themeNow = cur.theme === "tim" || !cur.theme ? "ta" : cur.theme;
 				const items = [
-					{ value: "theme", label: `theme: ${themeNow}`, description: "tim (own look) · pi (pi's look) · next start" },
-					{ value: "model", label: `default model: ${cur.defaultModel ?? "(pi's defaultModel)"}`, description: "new sessions" },
-					{ value: "thinking", label: `default thinking: ${cur.defaultThinking ?? "(pi's default)"}`, description: "new sessions" },
+					{ value: "theme", label: `theme: ${themeNow}`, description: "ta (own look) · dark · light · next start" },
+					{ value: "model", label: `default model: ${cur.defaultModel ?? "(settings.json defaultModel)"}`, description: "new sessions" },
+					{ value: "thinking", label: `default thinking: ${cur.defaultThinking ?? "(settings.json default)"}`, description: "new sessions" },
 					{ value: "update", label: `update check: ${cur.updateCheck === false ? "off" : "on"}`, description: "start + hourly" },
 					{ value: "tuimode", label: `screen: ${tuiMode}`, description: "fullscreen: scrollable view, search (Ctrl+Shift+F), mouse · next start" },
 					{ value: "scoped", label: `Ctrl+P models: ${(cur.scopedModels ?? []).length ? cur.scopedModels!.join(", ") : "all"}`, description: "/scoped-models" },
@@ -1656,14 +1659,14 @@ export async function runTui(
 				];
 				const what = await picker("Settings", items, { hint: `saved to ${settingsPath()}` });
 				if (what === "theme") {
-					const v = await picker("Theme", ["tim", "pi", "dark", "light"].map((x) => ({ value: x, label: x, description: x === themeNow ? "current" : undefined })), { selected: themeNow, width: 50 });
-					if (v) note(gray(`theme ${v} saved - restart ta to apply (${saveUserSettings({ theme: v === "tim" ? undefined : v }) && settingsPath()})`));
+					const v = await picker("Theme", ["ta", "dark", "light"].map((x) => ({ value: x, label: x, description: x === themeNow ? "current" : undefined })), { selected: themeNow, width: 50 });
+					if (v) note(gray(`theme ${v} saved - restart ta to apply (${saveUserSettings({ theme: v === "ta" ? undefined : v }) && settingsPath()})`));
 				} else if (what === "model") {
-					const v = await picker("Default model", [{ value: "-", label: "(pi's defaultModel)" }, ...rt.modelIds().map((x) => ({ value: x, label: x }))], { selected: cur.defaultModel, width: 50 });
-					if (v) saveUserSettings({ defaultModel: v === "-" ? undefined : v }), note(gray(`default model: ${v === "-" ? "pi's" : v}`));
+					const v = await picker("Default model", [{ value: "-", label: "(settings.json defaultModel)" }, ...rt.modelIds().map((x) => ({ value: x, label: x }))], { selected: cur.defaultModel, width: 50 });
+					if (v) saveUserSettings({ defaultModel: v === "-" ? undefined : v }), note(gray(`default model: ${v === "-" ? "settings.json's" : v}`));
 				} else if (what === "thinking") {
-					const v = await picker("Default thinking", [{ value: "-", label: "(pi's default)" }, ...["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((x) => ({ value: x, label: x }))], { selected: cur.defaultThinking, width: 50 });
-					if (v) saveUserSettings({ defaultThinking: v === "-" ? undefined : v }), note(gray(`default thinking: ${v === "-" ? "pi's" : v}`));
+					const v = await picker("Default thinking", [{ value: "-", label: "(settings.json default)" }, ...["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((x) => ({ value: x, label: x }))], { selected: cur.defaultThinking, width: 50 });
+					if (v) saveUserSettings({ defaultThinking: v === "-" ? undefined : v }), note(gray(`default thinking: ${v === "-" ? "settings.json's" : v}`));
 				} else if (what === "update") {
 					saveUserSettings({ updateCheck: cur.updateCheck === false ? undefined : false });
 					note(gray(`update check ${cur.updateCheck === false ? "on" : "off"}`));
@@ -1789,8 +1792,8 @@ export async function runTui(
 				return true;
 			}
 			case "login": {
-				// pi's /login: subscriptions and API keys of pi-ai's providers, stored in pi's auth.json
-				// (shared with pi). "litellm" keeps tim-agent's own LiteLLM key.
+				// /login: subscriptions and API keys of pi-ai's providers, stored in auth.json
+				// (the data folder's). "litellm" keeps ta's own LiteLLM key.
 				const auth = await import("./auth.ts");
 				const choices = await auth.loginChoices();
 				const id =
@@ -1807,7 +1810,7 @@ export async function runTui(
 					return true;
 				}
 				if (id === "llama.cpp") {
-					// pi stores it as an api_key credential with LLAMA_BASE_URL in env.
+					// Stored as an api_key credential with LLAMA_BASE_URL in env.
 					const url = (await dialogInput("llama.cpp server URL", "Enter for http://127.0.0.1:9931"))?.trim() || "http://127.0.0.1:9931";
 					const key = (await dialogInput("llama.cpp API key", "empty for none"))?.trim();
 					closeDialog();
@@ -1846,7 +1849,7 @@ export async function runTui(
 				if (!id) return true;
 				if (id === "litellm") note(gray(removeApiKey() ? "saved key removed - the key from models.json is used from the next session" : "no saved key"));
 				else {
-					note(gray((await auth.logoutProvider(id)) ? `${id}: signed out (pi too: auth.json is shared)` : `${id}: nothing stored`));
+					note(gray((await auth.logoutProvider(id)) ? `${id}: signed out (auth.json in the data folder)` : `${id}: nothing stored`));
 					await rt.reloadAuth();
 				}
 				return true;
@@ -2009,7 +2012,7 @@ export async function runTui(
 	};
 	/** Scoped models for Ctrl+P (settings), else all. */
 	const cycleModels = () => {
-		// --models for this run, else /scoped-models, else pi's enabledModels setting, else all.
+		// --models for this run, else /scoped-models, else enabledModels setting, else all.
 		const ids = rt.modelIds();
 		const flag = process.env.TIM_AGENT_SCOPED_MODELS;
 		if (flag) {
@@ -2066,7 +2069,7 @@ export async function runTui(
 			}
 			// A prompt template: falls through and is sent (expanded in Runtime.prompt).
 		}
-		// pi: `!cmd` runs it in the shell and adds the output to the conversation; `!!cmd` keeps it out.
+		// `!cmd` runs it in the shell and adds the output to the conversation; `!!cmd` keeps it out.
 		if (/^!/.test(text) && text.replace(/^!!?/, "").trim()) {
 			if (running) {
 				note(yellow("wait for the run to finish (or Esc) before running a ! command"));
@@ -2152,7 +2155,7 @@ export async function runTui(
 		// shortcut here ran twice (Ctrl+V pasted twice). pi-tui filters them only before the
 		// focused component; drop them here before any binding is checked.
 		if (isKeyRelease(data)) return undefined;
-		// Plugins first (pi order: extension shortcuts and terminal-input
+		// Plugins first (extension shortcuts and terminal-input
 		// listeners see a key before the built-in bindings), e.g. voice on Ctrl+Q.
 		for (const l of [...pluginInput]) {
 			try {
@@ -2182,10 +2185,10 @@ export async function runTui(
 			rt.agent.clearAllQueues();
 			return { consume: true };
 		}
-		// Esc twice on an empty editor opens /tree (pi's doubleEscapeAction default).
+		// Esc twice on an empty editor opens /tree (doubleEscapeAction default).
 		if (isAction(data, "app.interrupt") && !running && !editor.getText() && !tui.hasOverlay()) {
 			const now = Date.now();
-			// pi doubleEscapeAction: tree (default), fork, or none.
+			// doubleEscapeAction: tree (default), fork, or none.
 			const action = ps.doubleEscapeAction === "fork" || ps.doubleEscapeAction === "none" ? ps.doubleEscapeAction : "tree";
 			if (action !== "none" && now - lastEsc < 600) {
 				lastEsc = 0;
@@ -2207,9 +2210,9 @@ export async function runTui(
 			lastCtrlC = now;
 			return { consume: true };
 		}
-		// pi's app.thinking.cycle: Shift+Tab steps through the levels the model
+		// app.thinking.cycle: Shift+Tab steps through the levels the model
 		// supports (wraps). Works while a run is going too; the next request uses it.
-		// Ctrl+G: write the prompt in $VISUAL / $EDITOR (pi's app.editor.external).
+		// Ctrl+G: write the prompt in $VISUAL / $EDITOR (app.editor.external).
 		if (isAction(data, "app.editor.external")) {
 			const cmd = (typeof ps.externalEditor === "string" && ps.externalEditor) || process.env.VISUAL || process.env.EDITOR || (process.platform === "win32" ? "notepad" : "nano");
 			const dir = mkdtempSync(join(tmpdir(), "ta-edit-"));
@@ -2248,12 +2251,12 @@ export async function runTui(
 			})();
 			return { consume: true };
 		}
-		// Ctrl+L: model picker (pi's app.model.select).
+		// Ctrl+L: model picker (app.model.select).
 		if (isAction(data, "app.model.select")) {
 			pickModel();
 			return { consume: true };
 		}
-		// Alt+Up: take queued messages back into the editor (pi's app.message.dequeue).
+		// Alt+Up: take queued messages back into the editor (app.message.dequeue).
 		if (isAction(data, "app.message.dequeue")) {
 			const queued = rt.agent.peekQueuedMessages();
 			if (!queued.length) return { consume: true };
@@ -2311,7 +2314,7 @@ export async function runTui(
 			quit(false);
 			return { consume: true };
 		}
-		// pi's unbound-by-default session actions (bind them in keybindings.json).
+		// unbound-by-default session actions (bind them in keybindings.json).
 		for (const [action, cmd] of [["app.session.new", "/new"], ["app.session.tree", "/tree"], ["app.session.fork", "/fork"], ["app.session.resume", "/resume"]] as const) {
 			if (!running && isAction(data, action)) {
 				void command(cmd);

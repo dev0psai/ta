@@ -1,4 +1,4 @@
-// pi's Mermaid rendering: ```mermaid blocks in user/assistant text and summaries become
+// Mermaid rendering: ```mermaid blocks in user/assistant text and summaries become
 // Unicode diagrams (lovely-mermaid, the library pi uses). Setting markdown.mermaid:
 // "off" | "final" | "streaming" (default streaming). Display only.
 
@@ -10,7 +10,7 @@ const parser = new Marked();
 
 const isMermaid = (t: { type: string; lang?: string }) => t.type === "code" && t.lang?.trim().split(/\s+/, 1)[0]?.toLowerCase() === "mermaid";
 
-/** One diagram row as inline code, so Markdown keeps its spacing (pi's codeSpan). */
+/** One diagram row as inline code, so Markdown keeps its spacing (codeSpan). */
 function codeSpan(line: string): string {
 	const content = line || "\u00a0";
 	const longest = Math.max(0, ...Array.from(content.matchAll(/`+/g), (m) => m[0].length));

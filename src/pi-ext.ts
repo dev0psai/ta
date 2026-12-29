@@ -1,6 +1,6 @@
-// pi-compatible plugin host: loads pi extensions and pi packages unchanged.
+// Extension host: loads extensions and extension packages written for this extension API unchanged.
 //
-// What a plugin gets (the subset of pi's ExtensionAPI real plugins use):
+// What a plugin gets (the subset of the ExtensionAPI real plugins use; `pi` is the API object's name):
 //   pi.on(event, handler)        session_start, session_shutdown, input, before_agent_start,
 //                                agent_start, agent_end, agent_settled, model_select,
 //                                turn_end and agent_before_settle (boundary events: return
@@ -16,13 +16,13 @@
 //     setEditorText, onTerminalInput, setWidget
 // Missing API makes the plugin fail to load; it is skipped and logged.
 //
-// Imports plugins expect from pi are mapped to tim-agent's copies:
+// Imports plugins expect are mapped to ta's copies:
 //   @mariozechner/* and @earendil-works/* (pi-tui, pi-ai, pi-agent-core), typebox, @sinclair/typebox.
 //
 // Which plugins load: ~/.config/tim-agent/plugins.json
 //   { "plugins": ["ai-quota-status.ts", "npm:pi-hindsight"] }
-// Names resolve against ~/.pi/agent/extensions, npm:<pkg> against pi's
-// package dir (~/.pi/agent/npm/node_modules). No file = DEFAULT_PLUGINS.
+// Names resolve against <data folder>/extensions, npm:<pkg> against the data folder's
+// package dir (npm/node_modules). No file = DEFAULT_PLUGINS.
 // TIM_AGENT_PLUGINS (comma list, "" = none) overrides the file.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -39,7 +39,7 @@ import { configDir } from "./user-settings.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
 
-/** pi's theme object for plugins (ctx.ui.theme): the same pi theme the UI uses. */
+/** The theme object for plugins (ctx.ui.theme): the same theme the UI uses. */
 export const theme = {
 	fg: (token: string, s: string) => getTheme().fg(token, s),
 	bg: (token: string, s: string) => getTheme().bg(token, s),
@@ -49,7 +49,7 @@ export const theme = {
 	strikethrough: (s: string) => getTheme().strikethrough(s),
 };
 
-// ---- module aliasing: pi's package names -> ours --------------------------
+// ---- module aliasing: the package names plugins import -> ours ------------
 let hooksInstalled = false;
 function installAliases(): void {
 	if (hooksInstalled) return;
@@ -86,7 +86,7 @@ function installAliases(): void {
 }
 
 /**
- * Load one plugin module. TypeScript goes through jiti (as pi does): Node's built-in type
+ * Load one plugin module. TypeScript goes through jiti: Node's built-in type
  * stripping loads its TS transformer on first use, ~25 MB RSS per tab; jiti's own transform is
  * ~3 MB for all plugins and caches its output on disk. Plain JS is imported natively. A fresh
  * module every call (moduleCache off, ?t= for native), so /reload sees edits.
@@ -132,7 +132,7 @@ async function importPlugin(f: string): Promise<Record<string, unknown>> {
 
 // ---- types -----------------------------------------------------------------
 type Handler = (event: any, ctx: HostCtx) => unknown;
-/** pi's tool renderer slots: each returns a pi-tui Component. */
+/** Tool renderer slots: each returns a pi-tui Component. */
 export interface ToolRenderer {
 	renderCall?: (args: unknown, theme: unknown, context: Record<string, unknown>) => unknown;
 	renderResult?: (result: unknown, options: { expanded: boolean; isPartial: boolean }, theme: unknown, context: Record<string, unknown>) => unknown;
@@ -181,7 +181,7 @@ export interface HostRuntime {
 	setEditorText?(text: string): void;
 	onTerminalInput?(listener: (data: string) => { consume?: boolean } | undefined): () => void;
 	setWidget?(key: string, lines: string[] | undefined): void;
-	// pi 1.10 API pieces tim-agent lends (all optional; missing ones throw a clear error).
+	// API pieces ta provides (all optional; missing ones throw a clear error).
 	appendEntry?(customType: string, data?: unknown): void;
 	appendUsage?(r: { kind: string; provider?: string; model?: string; usage: unknown; note?: string }): void;
 	setSessionName?(name: string): void;
@@ -309,7 +309,7 @@ export class PiExtensionHost {
 	readonly statuses = new Map<string, string>();
 	readonly commands = new Map<string, HostCommand>();
 	readonly tools: AgentTool<any>[] = [];
-	/** Custom TUI rendering (pi): per-tool renderCall/renderResult, tool renderer resolvers, message renderers, Markdown transformers. */
+	/** Custom TUI rendering: per-tool renderCall/renderResult, tool renderer resolvers, message renderers, Markdown transformers. */
 	readonly toolRenderers = new Map<string, ToolRenderer>();
 	readonly rendererResolvers: Array<(toolName: string, next: () => ToolRenderer | undefined) => ToolRenderer | undefined> = [];
 	readonly messageRenderers = new Map<string, (message: unknown, options: Record<string, unknown>, theme: unknown) => unknown>();
@@ -332,7 +332,7 @@ export class PiExtensionHost {
 		}
 	}
 
-	/** Markdown after every transformer for the surface (pi: display only; a throwing one is skipped). */
+	/** Markdown after every transformer for the surface (display only; a throwing one is skipped). */
 	transformMarkdown(md: string, ctx: { messageType: string; isStreaming?: boolean; availableWidth?: number }): string {
 		let out = md;
 		for (const { fn, types } of this.markdownTransformers.values()) {
@@ -401,7 +401,7 @@ export class PiExtensionHost {
 			waitForIdle: () => (host.rt.waitForIdle ? host.rt.waitForIdle() : Promise.resolve()),
 			getContextUsage: () => host.rt.contextUsage?.(),
 			getSystemPrompt: () => host.rt.systemPrompt?.() ?? "",
-			// pi's ctx.getSystemPromptOptions: the inputs the prompt is built from.
+			// ctx.getSystemPromptOptions: the inputs the prompt is built from.
 			getSystemPromptOptions: () => host.rt.systemPromptOptions?.() ?? {},
 			isProjectTrusted: () => host.rt.isProjectTrusted?.() ?? false,
 			shutdown: () => host.rt.shutdown?.(),
@@ -416,7 +416,7 @@ export class PiExtensionHost {
 					o.onChange?.();
 				},
 				notify: (m, l) => o.ui.notify(m, l),
-				// pi's ui_prompt_start / ui_prompt_end around blocking dialogs (best effort, not awaited).
+				// ui_prompt_start / ui_prompt_end around blocking dialogs (best effort, not awaited).
 				select: (t, opts) => host.prompting("select", t, () => (o.ui.select ? o.ui.select(t, opts) : Promise.resolve(undefined))),
 				input: (t, p) => host.prompting("input", t, () => (o.ui.input ? o.ui.input(t, p) : Promise.resolve(undefined))),
 				confirm: (t, m) => host.prompting("confirm", t, () => (o.ui.confirm ? o.ui.confirm(t, m) : Promise.resolve(false))),
@@ -483,7 +483,7 @@ export class PiExtensionHost {
 			setActiveTools: (names: string[]) => this.need(this.rt.setActiveTools, "pi.setActiveTools")(names),
 			getCommands: () => this.rt.commands?.() ?? [...this.commands.values()].map((c) => ({ name: c.name, description: c.description, source: "extension" })),
 			getSettings: () => this.rt.settings?.() ?? {},
-			// pi.exec: run a program without a shell (pi's result shape).
+			// pi.exec: run a program without a shell (the API's result shape).
 			exec: (cmd: string, args: string[] = [], opts: { signal?: AbortSignal; timeout?: number; cwd?: string; maxBuffer?: number } = {}) => execNoShell(cmd, args, { ...opts, cwd: opts.cwd ?? this.ctx.cwd }),
 			// CLI flags from extensions: tim-agent's parser does not know them, so they read their default.
 			// pi.registerFlag: the value comes from the command line (--name / --name=value), else the default.
@@ -495,7 +495,7 @@ export class PiExtensionHost {
 				else this.flags.set(name, given === true ? (def?.default ?? true) : given);
 			},
 			getFlag: (name: string) => (this.flags.has(name) ? this.flags.get(name) : undefined),
-			// Before the runtime exists these queue, like pi (applied once it is wired).
+			// Before the runtime exists these queue (applied once it is wired).
 			registerMcpServer: (name: string, config: Record<string, unknown>) => {
 				if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(`invalid MCP server name ${name}`);
 				if (this.rt.registerMcpServer) this.rt.registerMcpServer(name, config, source);
@@ -511,12 +511,12 @@ export class PiExtensionHost {
 				else this.earlyProviders.push(spec);
 			},
 			unregisterProvider: (id: string) => this.rt.unregisterProvider?.(id),
-			// Rendering hooks pi has; tim-agent draws its own way, so they are accepted and ignored.
+			// Rendering hooks of the API that ta draws its own way: accepted and ignored.
 			registerEntryRenderer: () => {},
 			registerToolRenderer: (resolver: (toolName: string, next: () => ToolRenderer | undefined) => ToolRenderer | undefined) => {
 				if (typeof resolver === "function") this.rendererResolvers.push(resolver);
 			},
-			// One transformer per extension; registering again replaces it (pi).
+			// One transformer per extension; registering again replaces it.
 			registerMarkdownTransformer: (fn: (md: string, ctx: Record<string, unknown>) => string, opts?: { messageTypes?: string[] }) => {
 				if (typeof fn === "function") this.markdownTransformers.set(source, { fn, types: opts?.messageTypes });
 			},
@@ -541,7 +541,7 @@ export class PiExtensionHost {
 			unregisterVirtualModel: (provider: string, id: string) => {
 				if (this.virtualModels.delete(`${provider}/${id}`)) this.rt.virtualModelsChanged?.();
 			},
-			// pi's event bus between extensions: a plain in-process emitter.
+			// The event bus between extensions (pi.events): a plain in-process emitter.
 			events: this.bus,
 			_source: source,
 		};
@@ -549,7 +549,7 @@ export class PiExtensionHost {
 
 	/** Providers registered while loading (the runtime adds them to its catalog before picking a model). */
 	readonly earlyProviders: Array<Record<string, unknown>> = [];
-	/** Calls made while loading, before the runtime is wired (pi queues them too). */
+	/** Calls made while loading, before the runtime is wired (queued, then applied). */
 	private pending: Array<() => void> = [];
 	/** Run queued registrations (the runtime calls this once wired). */
 	flushPending(): void {
@@ -589,13 +589,13 @@ export class PiExtensionHost {
 		return v;
 	}
 
-	/** Context handed to plugin handlers (pi's ExtensionContext subset). */
+	/** Context handed to plugin handlers (an ExtensionContext subset). */
 	get context(): HostCtx {
 		return this.ctx;
 	}
 
 	/**
-	 * pi's boundary events (turn_end, agent_before_settle): handlers may return
+	 * Boundary events (turn_end, agent_before_settle): handlers may return
 	 * { entries, continue }. Entries are collected in order; continue is true if
 	 * any handler asked for it. Each handler sees the entries so far.
 	 */
@@ -606,7 +606,7 @@ export class PiExtensionHost {
 			try {
 				const r = (await h({ type: event, ...payload, entries: [...entries], continue: cont }, this.ctx)) as { entries?: Array<Record<string, unknown>>; continue?: boolean } | undefined;
 				if (r?.entries) {
-					// Handlers return the full list (pi passes event.entries through); keep only new ones.
+					// Handlers return the full list (event.entries passed through); keep only new ones.
 					for (const e of r.entries) if (!entries.includes(e)) entries.push(e);
 				}
 				if (r?.continue) cont = true;
@@ -668,14 +668,14 @@ export class PiExtensionHost {
 		return out;
 	}
 
-	/** before_agent_start: messages plugins inject for this run (pi semantics). */
+	/** before_agent_start: messages plugins inject for this run. */
 	async beforeAgentStart(prompt: string): Promise<InjectedMessage[]> {
 		const results = await this.emit("before_agent_start", { prompt, messageType: "user", systemPrompt: "" });
 		return results.flatMap((r) => ((r as { message?: InjectedMessage })?.message ? [(r as { message: InjectedMessage }).message] : []));
 	}
 
 	private promptDepth = 0;
-	/** Runs a dialog; nested ones share one ui_prompt_start / ui_prompt_end span (pi). */
+	/** Runs a dialog; nested ones share one ui_prompt_start / ui_prompt_end span. */
 	async prompting<T>(kind: string, title: string | undefined, run: () => Promise<T>): Promise<T> {
 		if (this.promptDepth++ === 0) void this.emit("ui_prompt_start", { reason: "ui_prompt", kind, title });
 		try {
@@ -760,19 +760,13 @@ export function resolvePlugin(spec: string, agentDir: string): string[] {
 	}
 	if (spec.includes("/") || spec.includes("\\")) {
 		const p = spec.replace(/^~/, homedir());
-		// A directory is a package (pi: local package path).
+		// A directory is a package (a local package path).
 		try {
 			if (statSync(p).isDirectory()) return packageExtensions(p);
 		} catch {}
 		return [p];
 	}
-	const own = join(agentDir, "extensions", spec);
-	// Plugins tim-agent ships (voice-input.ts): pi's copy wins, ours when pi has none.
-	if (!existsSync(own)) {
-		const bundled = join(dirname(fileURLToPath(import.meta.url)), "..", "voice", spec);
-		if (existsSync(bundled)) return [bundled];
-	}
-	return [own];
+	return [join(agentDir, "extensions", spec)];
 }
 
 /** Write the enabled list to plugins.json (keeps other keys). */
@@ -788,7 +782,7 @@ export function savePluginSpecs(specs: string[], env: NodeJS.ProcessEnv = proces
 	return p;
 }
 
-/** Plugins tim-agent can host here: pi extensions with a default export, and pi packages. */
+/** Plugins ta can host here: extensions with a default export, and extension packages. */
 export function availablePlugins(agentDir: string): string[] {
 	const out: string[] = [];
 	const ext = join(agentDir, "extensions");
@@ -808,7 +802,7 @@ export function pluginFiles(agentDir: string, env: NodeJS.ProcessEnv = process.e
 	return pluginSpecs(env).flatMap((s) => resolvePlugin(s, agentDir));
 }
 
-/** Skill dirs contributed by enabled npm plugins (pi: package "pi.skills"). */
+/** Skill dirs contributed by enabled npm plugins (the package's "pi.skills" manifest field). */
 export function pluginSkillDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): string[] {
 	const out: string[] = [];
 	for (const s of pluginSpecs(env)) {

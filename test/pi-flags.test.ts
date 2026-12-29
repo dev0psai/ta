@@ -190,26 +190,6 @@ test("!command: pi's bashExecution text for the model", async () => {
 	assert.match(bashExecutionToText({ ...base, truncated: true }), /\[Output truncated\]$/);
 });
 
-test("voice works without pi: bundled recorder and extension", async () => {
-	const { resolvePlugin } = await import("../src/pi-ext.ts");
-	const { dictateScript } = await import("../src/extra-tools.ts");
-	const empty = mkdtempSync(join(tmpdir(), "ta-nopi-"));
-	assert.match(resolvePlugin("voice-input.ts", empty)[0], /[\\/]voice[\\/]voice-input\.ts$/);
-	// pi's own copy wins when it exists.
-	mkdirSync(join(empty, "extensions"));
-	writeFileSync(join(empty, "extensions", "voice-input.ts"), "export default () => {}");
-	assert.equal(resolvePlugin("voice-input.ts", empty)[0], join(empty, "extensions", "voice-input.ts"));
-	assert.equal(dictateScript({ PI_DICTATE_BIN: "/nope" } as never), undefined);
-	const home = process.env.HOME;
-	process.env.HOME = empty;
-	try {
-		const { homedir } = await import("node:os");
-		if (homedir() === empty) assert.match(dictateScript({} as never) ?? "", /[\\/]voice[\\/]ta-dictate\.(sh|cmd)$/);
-	} finally {
-		process.env.HOME = home;
-	}
-});
-
 test("pi SYSTEM.md replaces the base prompt; the trusted project's wins", async () => {
 	const { systemMdBase } = await import("../src/prompt.ts");
 	const d = mkdtempSync(join(tmpdir(), "ta-sys-"));

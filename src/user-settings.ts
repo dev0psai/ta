@@ -6,29 +6,29 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { defaultConfigDir } from "./naming.ts";
+import { dataDir, defaultConfigDir } from "./naming.ts";
 
 export interface UserSettings {
-	theme?: string; // "tim" | "pi" | a pi theme name
+	theme?: string; // "ta" (default) | "dark" | "light" | a theme file name ("tim" and "pi": older values, still read)
 	defaultModel?: string;
 	defaultThinking?: string;
 	updateCheck?: boolean;
 	/** Models Ctrl+P cycles through (empty/absent: all). */
 	scopedModels?: string[];
-	/** Folders whose project resources (.pi/prompts, .pi/mcp.json) load. */
+	/** Folders whose project resources (.ta/ or .pi/ prompts, mcp.json) load. */
 	trustedProjects?: string[];
-	/** MCP servers turned off in tim-agent (pi's mcp.json stays untouched). */
+	/** MCP servers turned off in ta (mcp.json itself stays untouched). */
 	mcpDisabled?: string[];
-	/** pi's steeringMode / followUpMode: deliver queued messages one at a time (default) or all together. */
+	/** steeringMode / followUpMode: deliver queued messages one at a time (default) or all together. */
 	steeringMode?: "all" | "one-at-a-time";
 	followUpMode?: "all" | "one-at-a-time";
-	/** pi's modelThinkingLevels: default thinking per model alias, e.g. { "qwen-fast": "off" }. */
+	/** modelThinkingLevels: default thinking per model alias, e.g. { "qwen-fast": "off" }. */
 	modelThinkingLevels?: Record<string, string>;
-	/** OSC 9;4 progress in the terminal tab while working (pi's terminal.showTerminalProgress). */
+	/** OSC 9;4 progress in the terminal tab while working (terminal.showTerminalProgress). */
 	terminalProgress?: boolean;
-	/** Ask for a summary of the branch you leave in /tree (pi's branchSummary); default true. */
+	/** Ask for a summary of the branch you leave in /tree (branchSummary); default true. */
 	branchSummary?: boolean;
-	/** Screen mode (pi's tuiMode): "regular" (terminal scrollback) or "fullscreen" (own scrollable view). */
+	/** Screen mode (tuiMode): "regular" (terminal scrollback) or "fullscreen" (own scrollable view). */
 	tuiMode?: "regular" | "fullscreen";
 }
 
@@ -101,26 +101,26 @@ export function removeApiKey(env: NodeJS.ProcessEnv = process.env): boolean {
 // ---- /trust ------------------------------------------------------------------
 
 export function isTrusted(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
-	// -a / -na for this run (pi --approve / --no-approve).
+	// -a / -na for this run (--approve / --no-approve).
 	if (env.TIM_AGENT_TRUST === "1") return true;
 	if (env.TIM_AGENT_TRUST === "0") return false;
 	if ((loadUserSettings(env).trustedProjects ?? []).includes(cwd)) return true;
-	// pi's own trust decisions (<agent dir>/trust.json: { "<folder>": true|false }).
+	// Trust decisions in the data folder (trust.json: { "<folder>": true|false }).
 	try {
-		const dir = env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+		const dir = dataDir(env);
 		const t = JSON.parse(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>;
 		if (typeof t[cwd] === "boolean") return t[cwd] === true;
 	} catch {
 		/* no trust.json */
 	}
-	// pi's defaultProjectTrust (agent-dir settings only): "always" trusts undecided folders.
+	// defaultProjectTrust (data-folder settings only): "always" trusts undecided folders.
 	return defaultProjectTrust(env) === "always";
 }
 
-/** pi's defaultProjectTrust: ask (default) | always | never, from the agent dir's settings.json. */
+/** defaultProjectTrust: ask (default) | always | never, from the data folder's settings.json. */
 export function defaultProjectTrust(env: NodeJS.ProcessEnv = process.env): "ask" | "always" | "never" {
 	try {
-		const dir = env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+		const dir = dataDir(env);
 		const v = (JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as { defaultProjectTrust?: string }).defaultProjectTrust;
 		return v === "always" || v === "never" ? v : "ask";
 	} catch {
@@ -128,12 +128,12 @@ export function defaultProjectTrust(env: NodeJS.ProcessEnv = process.env): "ask"
 	}
 }
 
-/** True when the folder's trust was decided (tim-agent list, pi's trust.json, -a/-na). */
+/** True when the folder's trust was decided (ta's list, the data folder's trust.json, -a/-na). */
 export function trustDecided(cwd: string, env: NodeJS.ProcessEnv = process.env): boolean {
 	if (env.TIM_AGENT_TRUST === "1" || env.TIM_AGENT_TRUST === "0") return true;
 	if ((loadUserSettings(env).trustedProjects ?? []).includes(cwd)) return true;
 	try {
-		const dir = env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+		const dir = dataDir(env);
 		return typeof (JSON.parse(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>)[cwd] === "boolean";
 	} catch {
 		return false;

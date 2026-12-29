@@ -41,7 +41,7 @@ function trimDeep(v: unknown, depth = 0): unknown {
 	return o;
 }
 
-/** Wire record for the phone: pi's shape, minus per-token noise and huge blobs. */
+/** Wire record for the phone: the event shape, minus per-token noise and huge blobs. */
 export function phoneRecord(e: AgentEvent): Record<string, unknown> | undefined {
 	const r = wireEvent(e);
 	if (!r) return undefined;
@@ -63,6 +63,11 @@ export class TsmEvents {
 	private retry?: NodeJS.Timeout;
 	private hello?: Record<string, unknown>;
 	onCommand?: TsmCommandHandler;
+
+	/** The pane token this channel was opened with (for a relaunch of ta in the same pane). */
+	paneToken(): string | undefined {
+		return this.token || undefined;
+	}
 
 	constructor(env: NodeJS.ProcessEnv = process.env) {
 		this.endpoint = env.TSM ?? "";

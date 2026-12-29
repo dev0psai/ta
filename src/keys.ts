@@ -1,5 +1,5 @@
-// pi's keybindings.json (<agent dir>/keybindings.json): named actions mapped
-// to keys. App actions tim-agent has use pi's ids and defaults; the editor and
+// keybindings.json (<data folder>/keybindings.json): named actions mapped
+// to keys. App actions use the standard ids and defaults; the editor and
 // list actions (tui.*) go to pi-tui's own keybindings manager, so an override
 // there changes the editor too. /reload re-reads the file.
 //
@@ -14,7 +14,7 @@ import { agentDir } from "./config.ts";
 const win = process.platform === "win32";
 const mac = process.platform === "darwin";
 
-/** pi's app actions that tim-agent implements, with pi 1.10's default keys. */
+/** App actions ta implements, with their default keys. */
 export const APP_KEYS: Record<string, { keys: string[]; description: string }> = {
 	"app.interrupt": { keys: ["escape"], description: "Cancel or abort" },
 	"app.clear": { keys: ["ctrl+c"], description: "Clear editor (twice: quit)" },
@@ -78,7 +78,7 @@ export function loadKeybindings(env: NodeJS.ProcessEnv = process.env): string[] 
 		if (id in APP_KEYS) app[id] = keys;
 		else if (id in TUI_KEYBINDINGS) tuiUser[id] = keys;
 		else if (!id.startsWith("app.")) warnings.push(`keybindings.json: unknown action ${id}`);
-		// app.* that tim-agent lacks (e.g. app.suspend) are ignored quietly: the file is pi's.
+		// app.* that ta lacks (e.g. app.suspend) are ignored quietly: the file may be shared.
 	}
 	setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS as never, tuiUser as never));
 	return warnings;

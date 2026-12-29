@@ -5,11 +5,11 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { type Skill, skillsBlock } from "./skills.ts";
-import { defaultConfigDir } from "./naming.ts";
+import { dataDir, defaultConfigDir, projectDirs } from "./naming.ts";
 
 const BASE_V1 = `You are tim-agent, a coding assistant working in a terminal on the user's machine.
 Tools: bash (run commands), read (read files), edit (exact unique replacement), write (create/overwrite files),
-plus any listed below (web_search/web_fetch for current facts, hindsight_* for long-term memory, transcribe_audio).
+plus any listed below (web_search/web_fetch for current facts, hindsight_* for long-term memory).
 Work directly: inspect with bash/read, change files with edit/write, verify by running tests or the program.
 Prefer edit over write for existing files. Keep tool output small (head, grep, wc). Do not invent results:
 if you did not run or read something, say so. Be concise in the final answer.`;
@@ -50,7 +50,7 @@ const BASE_V4 = BASE_V3.replace(
 
 export type PromptStyle = "v1" | "v2" | "v3" | "v4";
 
-/** pi's per-directory candidates, in pi's order: the first one found in a directory wins. */
+/** Per-directory rules files, in order: the first one found in a directory wins. */
 const CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 
 /**
@@ -61,7 +61,7 @@ const CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md",
  *  4. one file per directory from the filesystem root down to cwd.
  * The same file is never loaded twice (real path; macOS AGENTS.md == AGENTS.MD).
  */
-export function contextFiles(cwd: string, agentDir = join(homedir(), ".pi", "agent"), env: NodeJS.ProcessEnv = process.env): Array<{ path: string; text: string }> {
+export function contextFiles(cwd: string, agentDir = dataDir(), env: NodeJS.ProcessEnv = process.env): Array<{ path: string; text: string }> {
 	const out: Array<{ path: string; text: string }> = [];
 	const seen = new Set<string>();
 	const add = (p: string): boolean => {
@@ -82,7 +82,7 @@ export function contextFiles(cwd: string, agentDir = join(homedir(), ".pi", "age
 	};
 	takeDir(agentDir);
 	add(env.TIM_AGENT_AGENTS_MD || join(env.TIM_AGENT_CONFIG_DIR || defaultConfigDir(), "AGENTS.md"));
-	if (!add(join(cwd, ".pi", "APPEND_SYSTEM.md"))) add(join(agentDir, "APPEND_SYSTEM.md"));
+	if (!projectDirs(cwd).some((d) => add(join(d, "APPEND_SYSTEM.md")))) add(join(agentDir, "APPEND_SYSTEM.md"));
 	const chain: string[] = [];
 	for (let d = cwd; ; d = dirname(d)) {
 		chain.push(d);
@@ -97,7 +97,7 @@ export function contextFiles(cwd: string, agentDir = join(homedir(), ".pi", "age
  * The project's .pi/SYSTEM.md (trusted projects only) wins over the agent dir's.
  */
 export function systemMdBase(cwd: string, agentDir: string, trusted: boolean): string | undefined {
-	for (const p of [...(trusted ? [join(cwd, ".pi", "SYSTEM.md")] : []), join(agentDir, "SYSTEM.md")]) {
+	for (const p of [...(trusted ? projectDirs(cwd).map((d) => join(d, "SYSTEM.md")) : []), join(agentDir, "SYSTEM.md")]) {
 		try {
 			if (existsSync(p) && statSync(p).isFile()) {
 				const t = readFileSync(p, "utf8").replace(/^\uFEFF/, "").trim();

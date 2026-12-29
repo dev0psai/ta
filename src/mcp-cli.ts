@@ -7,6 +7,7 @@ import { agentDir } from "./config.ts";
 import { loadMcpConfig, McpHub } from "./mcp.ts";
 import { login as oauthLogin, logout as oauthLogout } from "./mcp-oauth.ts";
 import { isTrusted, loadUserSettings } from "./user-settings.ts";
+import { projectDir } from "./naming.ts";
 
 const USAGE = `usage:
   tim-agent mcp add <server> [-l] [--env K=V] [--cwd DIR] [--exposure MODE] [--description TEXT] -- <command> [args...]
@@ -18,7 +19,7 @@ const USAGE = `usage:
 `;
 
 function file(local: boolean, env: NodeJS.ProcessEnv): string {
-	return local ? join(process.cwd(), ".pi", "mcp.json") : join(agentDir(env), "mcp.json");
+	return local ? join(projectDir(process.cwd()), "mcp.json") : join(agentDir(env), "mcp.json");
 }
 
 function readJson(f: string): { mcpServers?: Record<string, Record<string, unknown>>; [k: string]: unknown } {

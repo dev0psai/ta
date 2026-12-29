@@ -397,8 +397,9 @@ function packageCommand(argv: string[]): number | undefined {
  * so every module (and every process a tool starts) sees the same value, as in pi.
  */
 export function applyProcessFlags(args: Args, env: NodeJS.ProcessEnv = process.env): void {
-	if (args.agentDir) env.PI_CODING_AGENT_DIR = resolve(args.agentDir.replace(/^~(?=$|\/)/, homedir()));
-	if (args.agentDir) delete env.TIM_AGENT_PI_DIR;
+	// --agent-dir wins over every variable naming the data folder (and reaches child processes).
+	if (args.agentDir) env.TA_AGENT_DIR = env.PI_CODING_AGENT_DIR = resolve(args.agentDir.replace(/^~(?=$|\/)/, homedir()));
+	if (args.agentDir) delete env.TIM_AGENT_PI_DIR, delete env.TIM_AGENT_AGENT_DIR;
 	if (args.sessionDir) env.TIM_AGENT_SESSION_DIR = resolve(args.sessionDir.replace(/^~(?=$|\/)/, homedir()));
 	if (args.offline) env.PI_OFFLINE = "1";
 	if (args.approve !== undefined) env.TIM_AGENT_TRUST = args.approve ? "1" : "0";
@@ -407,7 +408,7 @@ export function applyProcessFlags(args: Args, env: NodeJS.ProcessEnv = process.e
 	if (args.noThemes) env.TIM_AGENT_NO_THEMES = "1";
 	if (args.verbose) env.TIM_AGENT_VERBOSE = "1";
 	if (args.models) env.TIM_AGENT_SCOPED_MODELS = args.models;
-	// pi's terminal.* settings feed the same overrides pi-tui reads (env wins).
+	// terminal.* settings feed the overrides pi-tui reads (env wins).
 	const t = (piSettings(env).terminal ?? {}) as { hyperlinks?: boolean | string; trueColor?: boolean | string; images?: string | false };
 	const tri = (v: unknown) => (v === true ? "1" : v === false ? "0" : v === "auto" ? "auto" : undefined);
 	if (env.PI_HYPERLINKS === undefined && tri(t.hyperlinks)) env.PI_HYPERLINKS = tri(t.hyperlinks);
@@ -419,8 +420,9 @@ async function main(argv: string[]): Promise<number> {
 	// --agent-dir works with subcommands too (pi): take it out before the package commands look.
 	const ad = argv.indexOf("--agent-dir");
 	if (ad >= 0 && argv[ad + 1]) {
-		process.env.PI_CODING_AGENT_DIR = resolve(argv[ad + 1].replace(/^~(?=$|\/)/, homedir()));
+		process.env.TA_AGENT_DIR = process.env.PI_CODING_AGENT_DIR = resolve(argv[ad + 1].replace(/^~(?=$|\/)/, homedir()));
 		delete process.env.TIM_AGENT_PI_DIR;
+		delete process.env.TIM_AGENT_AGENT_DIR;
 		argv = [...argv.slice(0, ad), ...argv.slice(ad + 2)];
 	}
 	const pc = packageCommand(argv);
@@ -428,7 +430,7 @@ async function main(argv: string[]): Promise<number> {
 	if (argv[0] === "mcp") return (await import("./mcp-cli.ts")).mcpCommand(argv.slice(1));
 	if (argv[0] === "config") return (await import("./config-cli.ts")).configCommand(argv.slice(1));
 	if (argv[0] === "auth") {
-		// pi auth login <provider> [--api-key] | logout <provider> | list: pi's auth.json, shared with pi.
+		// auth login <provider> [--api-key] | logout <provider> | list: auth.json in the data folder.
 		const a = await import("./auth.ts");
 		const [verb, id] = [argv[1], argv.slice(2).find((x) => !x.startsWith("-"))];
 		try {

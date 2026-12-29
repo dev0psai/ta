@@ -7,7 +7,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Entry } from "./session.ts";
-import { cacheDir } from "./naming.ts";
+import { cacheDir, projectDirs } from "./naming.ts";
 
 // ---- /resume ---------------------------------------------------------------
 
@@ -147,7 +147,7 @@ export function listSessions(sessionsRoot: string, cwd: string, opts: { all?: bo
 	const cache = cacheFile ? loadSessionCache(cacheFile) : undefined;
 	const before = cache ? JSON.stringify([...cache.entries()].map(([k, v]) => [k, v.size])) : "";
 	const files: Array<{ path: string; mtime: number; size: number }> = [];
-	// "" = files directly in the root (pi's custom sessionDir; filtered by cwd below).
+	// "" = files directly in the root (a custom sessionDir; filtered by cwd below).
 	for (const dir of ["", ...readdirSync(sessionsRoot)]) {
 		if (dir && !opts.all && opts.dirName && dir !== opts.dirName) continue;
 		const d = join(sessionsRoot, dir);
@@ -211,11 +211,11 @@ function frontmatter(text: string): { meta: Record<string, string>; body: string
 	return { meta, body: text.slice(m[0].length) };
 }
 
-/** pi's prompt templates: ~/.pi/agent/prompts/*.md and <cwd>/.pi/prompts/*.md (direct children). Project wins. */
+/** Prompt templates: <data dir>/prompts/*.md and the project's .ta/prompts (or .pi/prompts) *.md (direct children). Project wins. */
 export function loadTemplates(agentDir: string, cwd: string, extra: string[] = [], discover = true): Template[] {
 	const byName = new Map<string, Template>();
 	// Each source: a directory of .md files, or one .md file (pi --prompt-template).
-	const sources: Array<{ dir: string; files?: string[] }> = discover ? [{ dir: join(agentDir, "prompts") }, { dir: join(cwd, ".pi", "prompts") }] : [];
+	const sources: Array<{ dir: string; files?: string[] }> = discover ? [{ dir: join(agentDir, "prompts") }, ...projectDirs(cwd).reverse().map((d) => ({ dir: join(d, "prompts") }))] : [];
 	for (const e of extra) {
 		const p = resolve(cwd, e.replace(/^~(?=\/)/, homedir()));
 		try {

@@ -1,4 +1,4 @@
-// pi's llama.cpp router support: models of a `llama serve` router join /model as the
+// llama.cpp router support: models of a `llama serve` router join /model as the
 // `llama.cpp` provider, and /llama loads and unloads them. The URL comes from
 // LLAMA_BASE_URL, or from auth.json (/login llama.cpp), default http://127.0.0.1:9931.
 

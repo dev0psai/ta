@@ -1,4 +1,4 @@
-// Minimal MCP client: pi's mcp.json (~/.pi/agent/mcp.json, plus <cwd>/.pi/mcp.json
+// Minimal MCP client: mcp.json (the data folder's, plus the project's .ta/mcp.json or .pi/mcp.json
 // in trusted projects), stdio and streamable-HTTP servers, tools exposed to the
 // model directly as mcp__<server>__<tool>. HTTP servers without an
 // Authorization header can sign in with OAuth in the browser (mcp-oauth.ts).
@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { accessToken, type OAuthConfig } from "./mcp-oauth.ts";
+import { projectDirs } from "./naming.ts";
 
 export interface McpServerSpec {
 	name: string;
@@ -48,7 +49,7 @@ export interface McpStatus {
 
 const home = (s: string) => s.replace(/^~(?=\/|$)/, homedir());
 
-/** ${VAR} from the environment; a value that is "!command" runs it (pi's rules). */
+/** ${VAR} from the environment; a value that is "!command" runs it. */
 export function expandValue(v: string, env: NodeJS.ProcessEnv): string {
 	if (v.startsWith("!")) {
 		try {
@@ -63,7 +64,8 @@ export function expandValue(v: string, env: NodeJS.ProcessEnv): string {
 /** Servers from the user file, overlaid by the project file (trusted projects only). */
 export function loadMcpConfig(agentDir: string, cwd: string, trusted: boolean): McpServerSpec[] {
 	const out = new Map<string, McpServerSpec>();
-	const files = [join(agentDir, "mcp.json"), ...(trusted ? [join(cwd, ".pi", "mcp.json")] : [])];
+	// The project's files overlay the user file; .ta wins over .pi when both exist (read last).
+	const files = [join(agentDir, "mcp.json"), ...(trusted ? projectDirs(cwd).reverse().map((d) => join(d, "mcp.json")) : [])];
 	for (const f of files) {
 		if (!existsSync(f)) continue;
 		let j: { mcpServers?: Record<string, Partial<McpServerSpec> & { type?: string }> };
@@ -86,7 +88,7 @@ export function loadMcpConfig(agentDir: string, cwd: string, trusted: boolean): 
 	return [...out.values()];
 }
 
-/** pi's tool naming: mcp__<server>__<tool>, non [A-Za-z0-9_] -> _. */
+/** Tool naming: mcp__<server>__<tool>, non [A-Za-z0-9_] -> _. */
 export function mcpToolName(server: string, tool: string): string {
 	return `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, "_");
 }

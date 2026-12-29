@@ -1,7 +1,7 @@
-// Compaction settings from pi's settings.json, so pi and tim-agent compact at
+// Compaction settings from the data folder's settings.json, so every tool sharing it compacts at
 // the same points: `compaction.{enabled,reserveTokens,keepRecentTokens}` and
 // per-model `compaction.modelOverrides["litellm/<id>"]` (also matched by bare id,
-// as some overrides are written that way). TIM_AGENT_* env wins.
+// as some overrides are written that way). TA_* (TIM_AGENT_*) env wins.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ export function compactionSettings(provider: string, modelId: string, env: NodeJ
 	return s;
 }
 
-/** pi's defaultModel ("litellm/<id>" or "<id>") and defaultThinkingLevel, for new sessions. */
+/** defaultModel ("litellm/<id>" or "<id>") and defaultThinkingLevel from settings.json, for new sessions. */
 export function piDefaults(env: NodeJS.ProcessEnv = process.env): { model?: string; thinking?: string } {
 	const path = join(agentDir(env), "settings.json");
 	if (!existsSync(path)) return {};

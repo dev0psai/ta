@@ -1,12 +1,10 @@
 // Colour themes, rendered with pi-tui's colour functions.
 //
-// Default: tim-agent's own "tim" palette (teal/amber), so it does not look like pi.
-// TIM_AGENT_THEME=pi uses pi's theme instead: the one named in pi settings.json
-// "theme" (e.g. "dark", "light", "dark/light" = auto by terminal background).
-// TIM_AGENT_THEME=<name> loads a named theme file directly.
-// Theme JSON: ~/.pi/agent/themes/<name>.json (custom) or pi's built-in
-// dark.json / light.json from the installed pi release. If pi is not
-// installed, the bundled copy of pi 1.9.1's dark theme is used.
+// Default: ta's own palette "ta" (teal/amber). Other choices: "dark", "light", or the name of a theme
+// file (<data folder>/themes/<name>.json, or --theme / TA_THEME_PATHS). TA_THEME (or the "theme"
+// setting) picks one. Older values keep working: "tim" is "ta" (its name before the rename), and
+// "pi" means "the theme named in the data folder's settings.json" (e.g. "dark", or "dark/light" =
+// by terminal background). Built-in dark/light: the installed theme files when found, else bundled.
 // Colour mode (truecolor / 256) follows pi-tui's getTerminalColorMode().
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -14,6 +12,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { loadUserSettings } from "./user-settings.ts";
 import { backgroundAnsi, foregroundAnsi, getTerminalColorMode, parseColor } from "@earendil-works/pi-tui";
+import { dataDir } from "./naming.ts";
 
 /** pi 1.9.1 dark theme (fallback when pi is not installed on the host). */
 const BUILTIN_DARK = {
@@ -73,7 +72,7 @@ const BUILTIN_DARK = {
 	} as Record<string, string>,
 };
 
-/** tim-agent's own palette (default). Same token names as pi's themes. */
+/** ta's own palette (default). Same token names as the dark/light themes. */
 export const BUILTIN_TIM = {
 	vars: {
 		text: "#d6dde3",
@@ -144,7 +143,7 @@ function resolve(value: string, vars: Record<string, string>, seen = new Set<str
 	return resolve(vars[value], vars, seen);
 }
 
-/** pi's install dir with built-in themes, newest release first. */
+/** Installed releases' built-in theme folders in the data folder, newest first. */
 function piThemeDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): string[] {
 	// --theme paths first; --no-themes skips the user's themes folder (built-ins stay).
 	const out = [...(env.TIM_AGENT_THEME_PATHS ?? "").split(delimiter).filter(Boolean)];
@@ -156,7 +155,7 @@ function piThemeDirs(agentDir: string, env: NodeJS.ProcessEnv = process.env): st
 	return out;
 }
 
-/** Pick "dark"/"light" for pi's auto setting ("dark/light"): COLORFGBG, else dark. */
+/** Pick "dark"/"light" for the auto setting ("dark/light"): COLORFGBG, else dark. */
 function autoName(setting: string, env: NodeJS.ProcessEnv): string {
 	const [dark, light] = setting.split("/");
 	const bg = Number((env.COLORFGBG ?? "").split(";").pop());
@@ -165,8 +164,8 @@ function autoName(setting: string, env: NodeJS.ProcessEnv): string {
 }
 
 export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process.env): { name: string; json: ThemeJson; source: string } {
-	let name = env.TIM_AGENT_THEME || loadUserSettings(env).theme || "tim";
-	if (name === "tim") return { name, json: BUILTIN_TIM, source: "builtin" };
+	let name = env.TIM_AGENT_THEME || loadUserSettings(env).theme || "ta";
+	if (name === "ta" || name === "tim") return { name: "ta", json: BUILTIN_TIM, source: "builtin" };
 	if (name === "pi") {
 		name = "";
 		try {
@@ -244,7 +243,7 @@ export class Theme {
 let current: Theme | undefined;
 
 /** The theme for this process (loaded once). */
-export function getTheme(agentDir = join(homedir(), ".pi", "agent"), env: NodeJS.ProcessEnv = process.env): Theme {
+export function getTheme(agentDir = dataDir(), env: NodeJS.ProcessEnv = process.env): Theme {
 	if (!current) {
 		const t = loadThemeJson(agentDir, env);
 		current = new Theme(t.json, t.name, t.source);

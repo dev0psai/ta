@@ -13,12 +13,30 @@ export const NAME = "ta";
 const NEW = "TA_";
 const OLD = "TIM_AGENT_";
 
-/** TA_X -> TIM_AGENT_X for every TA_ variable (in place). Returns the names it mapped. */
+/**
+ * Variables ta reads under older names: TA_<new> -> the old name the code reads. Names that are not
+ * listed map TA_X -> TIM_AGENT_X. The dictation scripts run as child processes and read the old
+ * names, so they get them through ta's own environment.
+ */
+export const LEGACY_NAMES: Record<string, string> = {
+	TA_AGENT_DIR: "PI_CODING_AGENT_DIR",
+	TA_OFFLINE: "PI_OFFLINE",
+	TA_SKIP_VERSION_CHECK: "PI_SKIP_VERSION_CHECK",
+	TA_CACHE_RETENTION: "PI_CACHE_RETENTION",
+	TA_CLEAR_ON_SHRINK: "PI_CLEAR_ON_SHRINK",
+	TA_HARDWARE_CURSOR: "PI_HARDWARE_CURSOR",
+	TA_HYPERLINKS: "PI_HYPERLINKS",
+	TA_IMAGE_PROTOCOL: "PI_IMAGE_PROTOCOL",
+	TA_TRUE_COLOR: "PI_TRUE_COLOR",
+};
+
+/** TA_X -> the old name the code reads, for every TA_ variable (in place; TA_ wins). Returns the names it mapped. */
 export function mapEnv(env: NodeJS.ProcessEnv = process.env): string[] {
 	const mapped: string[] = [];
 	for (const [k, v] of Object.entries(env)) {
-		if (!k.startsWith(NEW) || v === undefined) continue;
-		env[OLD + k.slice(NEW.length)] = v;
+		// TA_CURRENT_*: information for scripts (set by a parent ta for its commands), not settings.
+		if (!k.startsWith(NEW) || k.startsWith("TA_CURRENT_") || v === undefined) continue;
+		env[LEGACY_NAMES[k] ?? OLD + k.slice(NEW.length)] = v;
 		mapped.push(k);
 	}
 	return mapped;
@@ -58,4 +76,33 @@ export function listOld(home = homedir()): string[] {
 	} catch {
 		return [];
 	}
+}
+
+/**
+ * ta's data folder (models.json, settings.json, sessions/, skills/, extensions/, themes/, prompts/,
+ * mcp.json, auth.json, keybindings.json). In order:
+ *   1. TA_AGENT_DIR (or the older TIM_AGENT_PI_DIR / PI_CODING_AGENT_DIR, and --agent-dir),
+ *   2. ~/.pi/agent when it exists: a machine set up before ta had its own folder keeps it, and
+ *      stays shared with other tools that use the same format,
+ *   3. ~/.config/ta/agent (a new machine).
+ */
+export function dataDir(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+	const set = env.TA_AGENT_DIR || env.TIM_AGENT_AGENT_DIR || env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR;
+	if (set) return set;
+	const legacy = join(home, ".pi", "agent");
+	return existsSync(legacy) ? legacy : join(home, ".config", "ta", "agent");
+}
+
+/** A project's config folders, preferred first: <dir>/.ta, then the older <dir>/.pi. */
+export const PROJECT_DIRS = [".ta", ".pi"];
+
+/** The project's config folder that exists (".ta" wins), else ".ta" for new files. */
+export function projectDir(dir: string): string {
+	for (const d of PROJECT_DIRS) if (existsSync(join(dir, d))) return join(dir, d);
+	return join(dir, PROJECT_DIRS[0]);
+}
+
+/** Every existing project config folder of <dir>, preferred first (both are read). */
+export function projectDirs(dir: string): string[] {
+	return PROJECT_DIRS.map((d) => join(dir, d)).filter((p) => existsSync(p));
 }

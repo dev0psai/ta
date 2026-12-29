@@ -4,7 +4,7 @@
 // Write side: header, model_change, thinking_level_change, message entries,
 // session_info (name). Read side: walks leaf -> root, honours the latest
 // compaction (summary + kept range) and context_edit entries, and turns
-// custom_message entries into user context, as pi's buildSessionContext does.
+// custom_message entries into user context (the standard session-context rules).
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -111,12 +111,12 @@ export interface Header {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** pi's directory name for a cwd: strip the leading separator, / \ : -> -, wrapped in --. */
+/** Session directory name for a cwd: strip the leading separator, / \ : -> -, wrapped in --. */
 export function cwdDirName(cwd: string): string {
 	return `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
-/** UUIDv7-style id (time-ordered), matching pi's session ids. */
+/** UUIDv7-style id (time-ordered), the session id format. */
 export function newSessionId(now = Date.now()): string {
 	const b = randomBytes(16);
 	const ts = BigInt(now);
@@ -133,7 +133,7 @@ export function findSessionFile(sessionsRoot: string, idOrPath: string): string 
 	if (idOrPath.endsWith(".jsonl") && existsSync(idOrPath)) return idOrPath;
 	if (!existsSync(sessionsRoot)) return undefined;
 	let best: { path: string; mtime: number } | undefined;
-	// Per-folder subdirectories (default layout) and files directly in the root (pi's custom sessionDir).
+	// Per-folder subdirectories (default layout) and files directly in the root (a custom sessionDir).
 	for (const dir of ["", ...readdirSync(sessionsRoot)]) {
 		const d = join(sessionsRoot, dir);
 		try {
@@ -251,7 +251,7 @@ export class SessionStore {
 		const first = lines[0]!;
 		const header = JSON.parse(typeof first === "string" ? first : readRange(path, first.offset, first.length)) as Header;
 		if (header.type !== "session") throw new Error(`${path}: first line is not a session header`);
-		if ((header.version ?? 1) < 3) throw new Error(`${path}: session version ${header.version} - open it once in pi to migrate`);
+		if ((header.version ?? 1) < 3) throw new Error(`${path}: session version ${header.version} is older than ta reads (version 3); convert it with the tool that wrote it`);
 		const entries: Entry[] = [];
 		for (let i = 1; i < lines.length; i++) {
 			const l = lines[i];
@@ -518,7 +518,7 @@ export class SessionStore {
 		return out.reverse();
 	}
 
-	/** Model-visible messages for resuming, following pi's context rules. */
+	/** Model-visible messages for resuming, following the session-context rules. */
 	contextMessages(): AgentMessage[] {
 		return this.context().messages;
 	}

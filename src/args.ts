@@ -1,20 +1,20 @@
 // Argument parsing and static text. Pure: imported by cli.ts and by tests.
 
-export const HELP = `ta (tim-agent) - coding agent for the terminal, built on pi's core packages
+export const HELP = `ta (tim-agent) - a coding agent for the terminal
 
 Usage:
   ta [@files...] [messages...]   interactive session in this directory (messages are sent first)
   ta -p, --print "task" [@files...]   headless: run the task, print the final answer
   ta -p -                        headless, task read from stdin
-  ta --session <id>              resume a pi-format session (full or 8+ char prefix)
+  ta --session <id>              resume a session (full or 8+ char prefix)
   ta -c, --continue              continue this folder's most recent session
   ta -r, --resume                pick a session to resume (interactive picker)
   ta --fork <id>                 copy a session into this folder as a new one and continue it
   ta --no-session                do not save the session (nothing written to disk)
   ta --session-id <id>           this folder's session with the id, created if missing
   ta --session-dir <dir>  where sessions are stored and looked up (else PI_CODING_AGENT_SESSION_DIR, sessionDir)
-  ta --agent-dir <dir>           pi config dir (models.json, settings, extensions, skills); default ~/.pi/agent
-  ta -m, --model <ref>           model alias or provider/model, optional :<thinking> (default: the session's, else pi's defaultModel)
+  ta --agent-dir <dir>           data folder (models.json, settings, sessions, extensions, skills); TA_AGENT_DIR
+  ta -m, --model <ref>           model alias or provider/model, optional :<thinking> (default: the session's, else defaultModel)
   ta --provider <name>           provider for --model
   ta --api-key <key>             key for the selected model's provider, this run only
   ta --models <patterns>  models Ctrl+P cycles (comma list, * globs)
@@ -27,21 +27,21 @@ Usage:
   ta -nt, --no-tools | -nbt, --no-builtin-tools   start with no tools / without read, bash, edit, write
   ta --system-prompt <text|file>                 replace the base system prompt (rules files and skills still added)
   ta --append-system-prompt <text|file>   add to the system prompt (repeatable)
-  ta -e, --extension <path>   load a pi extension or package dir (repeatable; works with -ne)
+  ta -e, --extension <path>   load an extension or package dir (repeatable; works with -ne)
   ta --skill <path>              load a skill file or folder (repeatable; works with -ns)
   ta --prompt-template <path>   load a prompt template file or folder (repeatable; works with -np)
   ta --theme <path>              a theme file or folder (repeatable); --use-theme <name> picks one; --no-themes
   ta --no-mcp | -ne, --no-extensions | -ns, --no-skills | -np, --no-prompt-templates | -nc, --no-context-files
-  ta -a, --approve | -na, --no-approve           trust / ignore this project's .pi files for this run
+  ta -a, --approve | -na, --no-approve           trust / ignore this project's .ta (or .pi) files for this run
   ta --offline                   no startup network calls (update check); same as PI_OFFLINE=1
   ta --verbose                   full startup listing (overrides quietStartup)
   ta --tui-mode <mode>           fullscreen (default: scrollable view, search, mouse) or regular (terminal scrollback)
   ta --export <session> [out.html]   export a session (file or id) to HTML and exit
   ta --list-models [search]      models in models.json and on the LiteLLM proxy
-  ta install <npm:pkg | git:repo | path>   install a pi package and enable it (also: remove, list)
+  ta install <npm:pkg | git:repo | path>   install an extension package and enable it (also: remove, list)
   ta update [--force]            install the latest ta release into every install on PATH (TUI: /update)
-  ta --mode json "task"          JSONL events on stdout (pi's json mode), then exit
-  ta --mode rpc                  JSONL commands on stdin, responses + events on stdout (pi's rpc mode)
+  ta --mode json "task"          JSONL events on stdout, then exit
+  ta --mode rpc                  JSONL commands on stdin, responses + events on stdout
   ta --session <id> --compact [-p <focus>]   compact a session now
   ta -v, --version
   ta -h, --help
@@ -53,9 +53,10 @@ Interactive (full-screen on a terminal; TA_UI=plain for the line mode):
   Ctrl+C clears the editor; twice quits. Ctrl+P cycles models, Ctrl+L picks one, Shift+Tab thinking.
   Ctrl+G edits the prompt in $VISUAL/$EDITOR, Ctrl+V pastes an image, Ctrl+O folds tool output,
   Ctrl+T hides thinking, Esc twice on an empty editor opens /tree. @file attaches a file.
-Config: the litellm provider in ~/.pi/agent/models.json (TA_MODELS overrides the file); Hindsight from ~/.hindsight/config.
+Config: models.json in the data folder (TA_MODELS overrides the file); Hindsight from ~/.hindsight/config.
+Data folder: TA_AGENT_DIR, else ~/.pi/agent when it exists, else ~/.config/ta/agent.
 Env: TA_HINDSIGHT=0 disables memory; TA_PROGRAM_STATUS=1|0 forces OSC 7501;
-  TA_PLUGINS: pi plugins to load, comma list (else ~/.config/ta/plugins.json).
+  TA_PLUGINS: extensions to load, comma list (else ~/.config/ta/plugins.json).
 `;
 
 export interface Args {
@@ -348,7 +349,7 @@ export function matchPatterns(names: string[], patterns: string): string[] {
 	return out;
 }
 
-/** pi's --tools rules: plain names replace the set, +name/-name adjust it; * globs. */
+/** --tools rules: plain names replace the set, +name/-name adjust it; * globs. */
 export function selectTools(all: string[], tools?: string, exclude?: string, defaults: string[] = all): string[] {
 	const glob = (p: string) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
 	const list = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);

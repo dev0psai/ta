@@ -1,5 +1,5 @@
-// pi's `codemode` tool: the model writes JavaScript that calls the other tools in
-// a QuickJS sandbox (pi's own @earendil-works/pi-codemode). Only what the script
+// The `codemode` tool: the model writes JavaScript that calls the other tools in
+// a QuickJS sandbox (@earendil-works/pi-codemode). Only what the script
 // returns or prints reaches the model. Off by default, as in pi: turned on with
 // `--tools +codemode` or `defaultTools: ["+codemode"]` in settings.json.
 
@@ -19,14 +19,14 @@ import { obj, str } from "@earendil-works/pi-schema";
 import type { Entry } from "./session.ts";
 
 export const CODEMODE_TOOL = "codemode";
-/** pi's custom entry type for store() writes; resumed sessions (pi or ta) keep the values. */
+/** Custom entry type for store() writes; resumed sessions keep the values. */
 export const STORE_ENTRY = "codemode-store";
 
 const MEMORY_LIMIT = 256 * 1024 * 1024;
 const DEFAULT_MAX_OUTPUT_TOKENS = 10_000;
 const CHARS_PER_TOKEN = 4;
 
-/** What scripts get from tools.bash(): pi's structured bash result. */
+/** What scripts get from tools.bash(): the structured bash result. */
 const BASH_OUTPUT = {
 	type: "object",
 	properties: {
@@ -49,7 +49,7 @@ function outputSchemaOf(name: string): object {
 type Result = { content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; details?: unknown; isError?: boolean };
 const textOf = (r: Result) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 
-/** The value a script receives for a nested call (pi's toScriptValue). */
+/** The value a script receives for a nested call (toScriptValue). */
 function scriptValue(name: string, r: Result): unknown {
 	const d = r.details as Record<string, unknown> | undefined;
 	if (name === "bash" && d && typeof d.output === "string") return d;
@@ -73,7 +73,7 @@ export function readStore(branch: Entry[]): Record<string, unknown> {
 
 const valueText = (v: unknown) => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v)));
 
-/** pi's layout: `==> text N/M <==` between several text items, console lines in one block at the end. */
+/** Layout: `==> text N/M <==` between several text items, console lines in one block at the end. */
 function formatOutput(output: CodemodeOutputItem[]) {
 	const total = output.filter((i) => i.type === "text" && !i.console).length;
 	const items: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [];

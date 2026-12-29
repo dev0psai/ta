@@ -18,7 +18,7 @@ export function clip(s: string, max = MAX_OUT): string {
 	return `${head}\n…[${s.length - max} chars omitted]…\n${tail}`;
 }
 
-/** pi's read caps: the first 2000 lines or 50 KB of the selection, then where to continue. */
+/** Read caps: the first 2000 lines or 50 KB of the selection, then where to continue. */
 export const READ_MAX_LINES = 2000;
 export const READ_MAX_BYTES = 50 * 1024;
 
@@ -163,7 +163,7 @@ function pngSide(b: Buffer): number {
 	return Math.max(b.readUInt32BE(16), b.readUInt32BE(20));
 }
 
-/** What bash commands see of the agent (pi: PI_SESSION_ID, PI_MODEL, ...) and pi's shell settings. */
+/** What bash commands see of the agent (TA_CURRENT_SESSION_ID, … and the older PI_*) and the shell settings. */
 export interface ShellContext {
 	vars?: () => Record<string, string | undefined>;
 	/** pi shellPath (a bash-compatible shell; default bash). */
@@ -246,7 +246,7 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 					const status = killedBy === "timeout" ? `killed (timeout ${ms / 1000}s)` : sig ? `killed (${sig})` : `exit ${code}`;
 					// Non-zero exit / signal = tool error (pi does the same): the UI
 					// draws it red; the model sees the identical text either way.
-					// details: what codemode scripts get from tools.bash() (pi's structured bash result).
+					// details: what codemode scripts get from tools.bash() (the structured bash result).
 					done({ ...text(`${clip(out) || "(no output)"}\n[${status}]`), details: { output: out.length > 1 << 20 ? `${out.slice(0, 1 << 19)}\n…\n${out.slice(-(1 << 19))}` : out, truncated: out.length > 1 << 20, exit_code: killedBy || sig ? null : code, wall_time_seconds: (Date.now() - started) / 1000 }, isError: code !== 0 || !!sig || !!killedBy } as never);
 				};
 				const onAbort = () => {

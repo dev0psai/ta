@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, parse } from "node:path";
+import { dataDir } from "./naming.ts";
 
 export interface Skill {
 	name: string;
@@ -53,11 +54,11 @@ function walk(dir: string, depth: number, out: string[]): void {
 	}
 }
 
-export function skillRoots(cwd: string, agentDir = join(homedir(), ".pi", "agent")): string[] {
+export function skillRoots(cwd: string, agentDir = dataDir()): string[] {
 	const roots: string[] = [];
 	// Project first (pi: project resources win on name collisions).
 	for (let d = cwd; ; d = dirname(d)) {
-		roots.push(join(d, ".pi", "skills"), join(d, ".agents", "skills"));
+		roots.push(join(d, ".ta", "skills"), join(d, ".pi", "skills"), join(d, ".agents", "skills"));
 		if (existsSync(join(d, ".git")) || d === parse(d).root || d === homedir()) break;
 	}
 	roots.push(join(agentDir, "skills"), join(homedir(), ".agents", "skills"));
@@ -112,7 +113,7 @@ export function skillsFromPath(p: string): Skill[] {
 	}
 }
 
-/** System-prompt block, same shape as pi's. */
+/** System-prompt block of the available skills. */
 export function skillsBlock(skills: Skill[]): string {
 	const list = skills.filter((s) => s.modelInvocable);
 	if (!list.length) return "";

@@ -7,8 +7,8 @@
 //      http://127.0.0.1:<port>/callback caught by a one-shot local server;
 //      over SSH the redirected URL can be pasted instead
 //   5. tokens kept in ~/.config/tim-agent/mcp-auth.json (0600), refreshed when
-//      they expire or the server rejects them. Never pi's mcp-auth.json.
-// Only for HTTP servers without an Authorization header (pi's rule).
+//      they expire or the server rejects them. ta's own file, never the data folder's.
+// Only for HTTP servers without an Authorization header.
 
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

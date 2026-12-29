@@ -1,4 +1,4 @@
-// pi's login credentials (<agentDir>/auth.json): OAuth subscriptions (openai-codex,
+// Login credentials (<agentDir>/auth.json): OAuth subscriptions (openai-codex,
 // github-copilot, anthropic, ...) and API keys saved by /login. The file is shared
 // with pi and locked the way pi locks it (proper-lockfile on the resolved path), so
 // a refresh-token rotation by one never loses a token the other just wrote.
@@ -125,7 +125,7 @@ export async function loginChoices(env: NodeJS.ProcessEnv = process.env): Promis
 		.sort((a, b) => Number(!!b.signedIn) - Number(!!a.signedIn) || Number(b.oauth) - Number(a.oauth) || a.name.localeCompare(b.name));
 }
 
-/** pi's /login <provider>: runs pi-ai's flow and stores the credential in auth.json (shared with pi). */
+/** /login <provider>: runs pi-ai's sign-in flow and stores the credential in auth.json. */
 export async function loginProvider(providerId: string, ui: LoginUi, o: { env?: NodeJS.ProcessEnv; apiKey?: boolean; signal?: AbortSignal } = {}): Promise<string> {
 	const env = o.env ?? process.env;
 	const p = (await builtinProviderList()).find((x) => x.id === providerId);
@@ -159,7 +159,7 @@ export async function loginProvider(providerId: string, ui: LoginUi, o: { env?: 
 	return p.name ?? p.id;
 }
 
-/** pi's /logout <provider>: removes the stored credential. True if one was stored. */
+/** /logout <provider>: removes the stored credential. True if one was stored. */
 export async function logoutProvider(providerId: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
 	if (!(providerId in readAuth(env))) return false;
 	await new FileCredentialStore(authPath(env)).delete(providerId);

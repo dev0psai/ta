@@ -52,11 +52,11 @@ test("herdr: lists the session files pi panes have open", { skip: !posix }, asyn
 	assert.deepEqual(await piSessionsInHerdr({ HERDR_SOCKET_PATH: join(tmpdir(), "no-such.sock") }, 300), [], "herdr down: nothing");
 });
 
-test("resume: a session open in pi is refused; TIM_AGENT_FORCE overrides", { skip: !posix }, async () => {
+test("resume: a session open in another agent is refused; TIM_AGENT_FORCE overrides", { skip: !posix }, async () => {
 	const { dir, id, file } = agentDir();
 	const env = { ...process.env, TIM_AGENT_PI_DIR: dir, TIM_AGENT_HINDSIGHT: "0", TIM_AGENT_PLUGINS: "", HERDR_SOCKET_PATH: sock, HERDR_ENV: "", TIM_AGENT_FORCE: "" };
 	piPaths = [file];
-	await assert.rejects(Runtime.create({ cwd: dir, session: id.slice(0, 8), env }), /open in pi \(herdr pane w1:p1\)/);
+	await assert.rejects(Runtime.create({ cwd: dir, session: id.slice(0, 8), env }), /open in another agent \(herdr pane w1:p1\)/);
 	piPaths = ["/elsewhere.jsonl"];
 	const rt = await Runtime.create({ cwd: dir, session: id.slice(0, 8), env });
 	assert.equal(rt.session.id, id);
@@ -83,4 +83,16 @@ test("tools: bash commands do not get the pane id (kept as HERDR_TOOL_PANE_ID)",
 		if (saved === undefined) delete process.env.HERDR_PANE_ID;
 		else process.env.HERDR_PANE_ID = saved;
 	}
+});
+
+test("the pane token is removed from the environment for children but kept for ta's own relaunch (/update)", async () => {
+	const { TerminalReporter } = await import("../src/terminal.ts");
+	const env: NodeJS.ProcessEnv = { OSC7577_TOKEN: "tok-123", TSM: "/tmp/s.sock", TSM_PANE: "p7" };
+	const out = { isTTY: false, write() { return true; } } as unknown as NodeJS.WriteStream;
+	new TerminalReporter(out, env, "print");
+	assert.equal(env.OSC7577_TOKEN, undefined, "children do not inherit it");
+	assert.equal(TerminalReporter.paneToken(), "tok-123", "the relaunch can pass it on");
+	// A second reporter in the same process (/new, /resume) keeps it.
+	new TerminalReporter(out, env, "print");
+	assert.equal(TerminalReporter.paneToken(), "tok-123");
 });

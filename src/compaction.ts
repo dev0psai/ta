@@ -1,4 +1,4 @@
-// Context compaction, compatible with pi's session format and summaries.
+// Context compaction in the v3 session format (summaries readable by other tools that use it).
 //
 // Trigger (as pi): contextTokens > contextWindow - reserveTokens, checked
 // before each prompt and between turns of a run.
@@ -24,7 +24,7 @@ export const DEFAULTS: CompactionSettings = { enabled: true, reserveTokens: 16_3
 export const SUMMARY_PREFIX = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 export const SUMMARY_SUFFIX = "\n</summary>";
 
-/** pi's branch summary wrapper (core/messages.ts), so pi and tim-agent read branch_summary entries the same way. */
+/** Branch summary wrapper, the standard text around branch_summary entries. */
 export const BRANCH_SUMMARY_PREFIX = `The following is a summary of a branch that this conversation came back from:
 
 <summary>
@@ -34,7 +34,7 @@ export const BRANCH_SUMMARY_PREAMBLE = `The user explored a different conversati
 Summary of that exploration:
 
 `;
-/** pi's BRANCH_SUMMARY_PROMPT (compaction/branch-summarization.ts). */
+/** The prompt that summarizes a branch left in /tree. */
 export const BRANCH_SUMMARY_PROMPT = `Create a structured summary of this conversation branch for context when returning later.
 
 Use this EXACT format:
@@ -135,7 +135,7 @@ export function estimateTokens(message: AgentMessage): number {
 		else if (b.type === "toolCall") chars += (b.name?.length ?? 0) + JSON.stringify(b.arguments ?? {}).length;
 		else if (b.type === "image") chars += 4800;
 	}
-	// pi's bashExecution (a `!command` the user ran): its text goes to the model.
+	// bashExecution (a `!command` the user ran): its text goes to the model.
 	if ((m.role as string) === "bashExecution") {
 		const b = m as unknown as { command?: string; output?: string; excludeFromContext?: boolean };
 		if (!b.excludeFromContext) chars += (b.command?.length ?? 0) + (b.output?.length ?? 0) + 40;
@@ -236,7 +236,7 @@ export function serializeConversation(messages: AgentMessage[]): string {
 	return parts.join("\n\n");
 }
 
-/** Files touched by read/edit/write tool calls (pi's details format). */
+/** Files touched by read/edit/write tool calls (the details format). */
 export function fileLists(messages: AgentMessage[], prev?: { readFiles?: string[]; modifiedFiles?: string[] }) {
 	const read = new Set(prev?.readFiles ?? []);
 	const modified = new Set(prev?.modifiedFiles ?? []);
@@ -281,8 +281,8 @@ export function summaryPrompt(conversation: string, previousSummary?: string, fo
 	let prompt = `<conversation>\n${conversation}\n</conversation>\n\n`;
 	if (previousSummary) prompt += `<previous-summary>\n${previousSummary}\n</previous-summary>\n\n`;
 	prompt += previousSummary ? UPDATE_SUMMARIZATION_PROMPT : SUMMARIZATION_PROMPT;
-	// The length target goes before the focus line, so the prompt still ends with the focus (pi's
-	// prompt shape: <conversation>, <previous-summary>, instructions, focus).
+	// The length target goes before the focus line, so the prompt still ends with the focus (prompt
+	// shape: <conversation>, <previous-summary>, instructions, focus).
 	if (maxChars > 0) prompt += `\n\nKeep the whole summary under ${maxChars} characters. It is re-read on every later turn, so it must be compact: short bullets, no restating what the messages themselves show.`;
 	if (focus) prompt += `\n\nAdditional focus: ${focus}`;
 	return prompt;

@@ -1,4 +1,4 @@
-// Cross-platform post-build. dist/cli.js is a tiny entry (like pi's bundle entry): it turns on
+// Cross-platform post-build. dist/cli.js is a tiny entry: it turns on
 // Node's compile cache *before* any of ta's modules are imported (ESM imports run first, so the
 // cache cannot be enabled from inside cli-main.js), then imports the real CLI.
 import { chmodSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";

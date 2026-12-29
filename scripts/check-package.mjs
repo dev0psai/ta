@@ -3,7 +3,7 @@
 // secrets and nothing private. Run on an unpacked tarball:
 //   node scripts/check-package.mjs <dir with package/>   (CI: after npm pack, before publishing)
 // Checks:
-//   1. only the expected files (dist/, voice/, README.md, LICENSE, package.json, npm-shrinkwrap.json);
+//   1. only the expected files (dist/, README.md, LICENSE, package.json, npm-shrinkwrap.json);
 //   2. no install-time scripts in package.json (preinstall/install/postinstall/prepare);
 //   3. no private strings: home paths, private IPs, emails, private names (PRIVATE_WORDS);
 //   4. no comments left in dist/ (tsconfig removeComments: comments named machines and tabs).
@@ -24,7 +24,7 @@ const walk = (d) => {
 walk(root);
 
 // 1. files
-const allowed = /^(dist\/[\w.-]+\.js|voice\/[\w.-]+\.(ts|sh|cmd|ps1|md)|README\.md|LICENSE|package\.json|npm-shrinkwrap\.json)$/;
+const allowed = /^(dist\/[\w.-]+\.js|README\.md|LICENSE|package\.json|npm-shrinkwrap\.json)$/;
 for (const f of files) if (!allowed.test(f)) problems.push(`unexpected file: ${f}`);
 
 // 2. install scripts

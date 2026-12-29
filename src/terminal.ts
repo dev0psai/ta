@@ -2,7 +2,7 @@
 //
 // OSC 7501 (program status): working / blocked / done / error / idle.
 //   Sent only when the terminal answered the support query, or when
-//   TIM_AGENT_PROGRAM_STATUS=1 forces it (pi's PI_PROGRAM_STATUS equivalent).
+//   TA_PROGRAM_STATUS=1 forces it (PI_PROGRAM_STATUS also works).
 // OSC 7577 (program resume): the command that brings this session back,
 //   reported only when the terminal set OSC7577_TOKEN.
 
@@ -49,6 +49,14 @@ export function resumeSequence(
 
 export class TerminalReporter {
 	private static token0?: string;
+	/**
+	 * The pane's resume token this process started with. It is removed from process.env (children
+	 * must not inherit it), so a relaunch of ta itself (/update) has to pass it on explicitly:
+	 * without it the reopened ta loses tsm's agent channel and OSC 7577 resume reporting.
+	 */
+	static paneToken(): string | undefined {
+		return TerminalReporter.token0;
+	}
 	/** herdr socket reporting (herdr 0.9 ignores OSC 7501). */
 	readonly herdr: HerdrReporter;
 	/** Set by the runtime once the session file exists. */
@@ -60,7 +68,7 @@ export class TerminalReporter {
 
 	constructor(out: NodeJS.WriteStream = process.stdout, env: NodeJS.ProcessEnv = process.env, mode: "tui" | "print" = "tui") {
 		this.out = out;
-		// Like pi's herdr-agent-state: only the full-screen UI owns the pane.
+		// Only the full-screen UI owns the pane (the herdr-agent-state rule).
 		// A headless run started inside a pane (a bash tool call, a test, a
 		// script) inherits HERDR_PANE_ID but must not report into it: it would
 		// mark the parent idle mid-turn and replace its session token.

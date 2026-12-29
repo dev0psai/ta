@@ -1,4 +1,4 @@
-// pi's HTTP client settings: httpProxy (as HTTP_PROXY/HTTPS_PROXY) and
+// HTTP client settings: httpProxy (as HTTP_PROXY/HTTPS_PROXY) and
 // httpIdleTimeoutMs (undici header/body timeouts, default 5 min, 0 = none).
 // undici is loaded only when needed: Node's own fetch already uses 5-minute
 // timeouts and no proxy, so the common case costs nothing at startup.

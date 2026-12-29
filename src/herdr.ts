@@ -1,4 +1,4 @@
-// herdr pane integration over its socket API, the same calls pi's
+// herdr pane integration over its socket API, the same calls the
 // herdr-agent-state extension makes: pane.report_agent_session (which session
 // file this pane runs) and pane.report_agent (working / blocked / idle), with
 // resume_argv so herdr can bring the session back after a restart.

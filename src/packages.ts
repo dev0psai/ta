@@ -1,5 +1,5 @@
 // `tim-agent install | remove | list`: pi packages for tim-agent, kept in
-// tim-agent's own folder (~/.config/tim-agent/packages) so pi's install is
+// ta's own folder (~/.config/ta/packages) so another tool's install is
 // never touched. Sources as pi: npm:<name>[@ver], git:<host/path>[@ref] or an
 // https URL, or a local path. Installing also enables the package in
 // plugins.json; removing disables it.
@@ -51,7 +51,7 @@ export function install(source: string, env: NodeJS.ProcessEnv = process.env, np
 		if (!existsSync(p)) throw new Error(`no such path: ${p}`);
 	}
 	const spec = specFor(source, env);
-	// Same package from pi's npm dir ("npm:<name>") is replaced, so it loads once.
+	// Same package from the data folder's npm dir ("npm:<name>") is replaced, so it loads once.
 	const specs = pluginSpecs(env).filter((s) => s !== spec && !(source.startsWith("npm:") && s.replace(/(.)@[^@/]+$/, "$1") === `npm:${packageName(source)}`));
 	savePluginSpecs([...specs, spec], env);
 	recordSource(source, env);

@@ -1,5 +1,5 @@
-// Wires pi-agent-core to everything tim-agent adds: LiteLLM models, the four
-// tools, pi-format sessions, Hindsight, the risk gate and terminal status.
+// Wires pi-agent-core to everything ta adds: LiteLLM models, the four
+// tools, sessions (v3 JSONL), Hindsight, the risk gate and terminal status.
 
 import { join } from "node:path";
 import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
@@ -46,7 +46,7 @@ import { makeTools, toolEnv } from "./tools.ts";
 import { spawn as spawnProc } from "node:child_process";
 import { type HostUi, PiExtensionHost, pluginFiles, pluginSkillDirs, pluginSpecs, resolvePlugin } from "./pi-ext.ts";
 import { discoverSkills, discoverSkillsIn, expandSkillCommand, selectSkills, type Skill, skillsFromPath } from "./skills.ts";
-import { dictateScript, hindsightTools, transcribeTool, webTools } from "./extra-tools.ts";
+import { hindsightTools, webTools } from "./extra-tools.ts";
 
 export type Confirm = (question: string) => Promise<boolean>;
 
@@ -70,12 +70,12 @@ export interface RunOptions {
 	onRuntime?: (rt: Runtime) => void;
 	/** Set by Runtime.create(). */
 	plugins?: PiExtensionHost;
-	/** session_start reason and the previous file when the TUI switches sessions (pi). */
+	/** session_start reason and the previous file when the TUI switches sessions. */
 	startReason?: "new" | "resume" | "fork";
 	previousSessionFile?: string;
 	/** pi-ai built-in providers with a credential in auth.json (Runtime.create loads them). */
 	builtinProviders?: Array<{ id: string; name: string; provider: unknown; models: ModelSpec[] }>;
-	/** llama.cpp router models (pi's built-in llama.cpp provider), when configured. */
+	/** llama.cpp router models (built-in llama.cpp provider), when configured. */
 	llamaProvider?: ProviderSpec;
 	onPluginChange?: () => void;
 	onPluginDisplay?: (customType: string, details: unknown, content: unknown) => void;
@@ -84,7 +84,7 @@ export interface RunOptions {
 	onLoopGuard?: (msg: string) => void;
 	/** --no-session: keep everything in memory, write nothing. */
 	noSession?: boolean;
-	/** --tools / --exclude-tools (pi's syntax). */
+	/** --tools / --exclude-tools. */
 	tools?: string;
 	excludeTools?: string;
 	/** --append-system-prompt values (text, or a file path). */
@@ -114,11 +114,11 @@ export interface RunOptions {
 	sessionStore?: SessionStore;
 	/** MCP servers changed state (connected, failed...). */
 	onMcpChange?: () => void;
-	/** A transient provider/transport error is being retried (as pi's auto-retry). */
+	/** A transient provider/transport error is being retried (settings.retry). */
 	onRetry?: (e: { attempt: number; max: number; delayMs: number; error: string }) => void;
 }
 
-/** pi's retry defaults (settings.retry): 3 attempts, 2s doubling. TIM_AGENT_RETRIES overrides the count. */
+/** retry defaults (settings.retry): 3 attempts, 2s doubling. TIM_AGENT_RETRIES overrides the count. */
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_DELAY_MS = 60_000;
 
@@ -151,13 +151,13 @@ export class Runtime {
 	private compacting = false;
 	/** Aborts a retry backoff sleep (the agent itself is idle then). */
 	private retryAbort?: AbortController;
-	/** pi plugins (extensions/packages) hosted for this session. */
+	/** plugins (extensions/packages) hosted for this session. */
 	plugins?: PiExtensionHost;
-	/** MCP servers from pi's mcp.json. */
+	/** MCP servers from mcp.json. */
 	mcp?: McpHub;
 	/** Tool-call limits per prompt (TIM_AGENT_MAX_TOOL_CALLS, TIM_AGENT_MAX_REPEATS). */
 	readonly loopGuard: LoopGuard;
-	/** pi prompt templates (/name). */
+	/** prompt templates (/name). */
 	templates: Template[] = [];
 
 	private o: RunOptions;
@@ -189,7 +189,7 @@ export class Runtime {
 		const provider = this.provider;
 		if (provider) {
 			this.apiKeyNow = o.apiKey && (!o.model || !o.model.includes("/")) ? o.apiKey : quickApiKey(provider.apiKey, env);
-			// pi runs key commands at request time; start ours now but never wait for it at startup.
+			// Key commands could run at request time; ta starts them now but never waits for them at startup.
 			if (this.apiKeyNow === undefined) {
 				this.apiKeyP = runKeyCommandAsync(provider.apiKey!.slice(1).trim()).then((k) => (this.apiKeyNow = k));
 				this.apiKeyP.catch(() => {});
@@ -208,7 +208,7 @@ export class Runtime {
 			if (holder) throw new Error(`session ${o.session} is open in another process (pid ${holder}); close it there first`);
 			this.session = SessionStore.open(file);
 		} else if (o.sessionId && !o.noSession) {
-			// pi --session-id: this folder's session with the id, else a new one with it.
+			// --session-id: this folder's session with the id, else a new one with it.
 			const file = listSessions(sessionsRoot, o.cwd, { dirName: cwdDirName(o.cwd), limit: 100000 }).find((i) => i.id === o.sessionId)?.path ?? findSessionFile(sessionsRoot, o.sessionId);
 			const mine = file && (() => {
 				try {
@@ -224,7 +224,7 @@ export class Runtime {
 		const saved = this.session.settings();
 		const defaults = piDefaults(env);
 		const mine = loadUserSettings(env);
-		// pi's default counts only if tim-agent has its provider (not e.g. openai-codex).
+		// The settings default counts only if ta has its provider (not e.g. openai-codex).
 		const piDefault = defaults.model && (!defaults.model.includes("/") || this.catalog.providers[defaults.model.split("/")[0]]) ? defaults.model : undefined;
 		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TIM_AGENT_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog));
 		const { provider: provId, spec } = this.resolveRef(want);
@@ -235,7 +235,7 @@ export class Runtime {
 		this.models = models;
 		const model = models.getModel(provId, spec.id);
 		if (!model) throw new Error(`model ${this.modelId} unavailable`);
-		// pi's modelThinkingLevels: a per-model default beats the global one.
+		// modelThinkingLevels: a per-model default beats the global one.
 		const perModel = mine.modelThinkingLevels?.[this.modelId] ?? piModelThinking(env, provId, spec.id);
 		const defThinking = perModel ?? mine.defaultThinking ?? defaults.thinking;
 		const level = (LEVELS.includes(o.thinking as Level) ? o.thinking : saved.thinkingLevel ?? (LEVELS.includes(defThinking as Level) ? defThinking : "high")) as Level;
@@ -258,7 +258,7 @@ export class Runtime {
 		const hasSystem = history.some((m) => m.role === "system");
 		const rules = o.noContextFiles ? [] : contextFiles(o.cwd, agentDir(env), env);
 		// Rules files are followed in resumed sessions too: any file that is new
-		// or changed since the session's prompt was built (or a pi session, whose
+		// or changed since the session's prompt was built (or a session from another tool, whose
 		// prompt never had tim-agent's own file) is added as a system update.
 		// Written to the session with the next turn, so it is added only once.
 		if (hasSystem && env.TIM_AGENT_RULES_REFRESH !== "0") {
@@ -284,7 +284,7 @@ export class Runtime {
 			// Through this.models so /model can swap the registry in place.
 			streamFn: async (m, c, opt) => {
 				const o2: Record<string, unknown> = { ...this.requestOptions(), ...opt };
-				// pi's virtual models: route() picks the physical model and level for this request.
+				// virtual models: route() picks the physical model and level for this request.
 				const vm = this.virtualOf(m.provider, m.id);
 				if (vm) {
 					const routed = await this.routeVirtual(vm, c as { messages: AgentMessage[] }, (opt as { reasoning?: string }).reasoning, (opt as { signal?: AbortSignal }).signal);
@@ -298,7 +298,7 @@ export class Runtime {
 			},
 			sessionId: this.session.id,
 			identity: { attribution: { name: "ta", url: "https://github.com/dev0psai/ta" } },
-			// pi's turn_end boundary for plugins (refusal-fallback): they may append
+			// turn_end boundary for plugins (refusal-fallback): they may append
 			// session entries (context_edit, custom_message) and ask for one more request.
 			finishTurn: async (turn) => {
 				if (!this.plugins?.hasHandlers("turn_end")) return undefined;
@@ -306,7 +306,7 @@ export class Runtime {
 				return cont ? { action: "continue" } : undefined;
 			},
 			toolExecution: "sequential",
-			// pi's convertToLlm: a `!command` the user ran (bashExecution) reaches the model as
+			// convertToLlm: a `!command` the user ran (bashExecution) reaches the model as
 			// user text "Ran `cmd`" + output; `!!` ones (excludeFromContext) do not.
 			convertToLlm: (messages) =>
 				messages.flatMap((m) => {
@@ -319,13 +319,13 @@ export class Runtime {
 				}),
 			steeringMode: mine.steeringMode ?? "one-at-a-time",
 			followUpMode: mine.followUpMode ?? "one-at-a-time",
-			// Between turns of a run (after tool results), like pi's prepareNextTurn.
+			// Between turns of a run (after tool results), like prepareNextTurn.
 			prepareRequest: async ({ context, model }, signal) => {
 				if (this.compacting) return undefined;
 				const did = await this.maybeCompact(signal);
 				// The loop keeps its own model and context for the run. A model switch
 				// or context edit made mid-run (plugins at turn_end: refusal-fallback,
-				// or the user's Ctrl+P) must reach the next request, as in pi.
+				// or the user's Ctrl+P) must reach the next request.
 				const update: { context?: typeof context; model?: typeof model } = {};
 				if (did || this.contextDirty) update.context = { ...context, messages: this.agent.state.messages.slice() };
 				this.contextDirty = false;
@@ -343,14 +343,14 @@ export class Runtime {
 					if (this.loopGuard.hardStop) this.abort();
 					return { block: true, reason: loop };
 				}
-				// pi's tool_call: handlers may change event.input in place or block the call.
+				// tool_call: handlers may change event.input in place or block the call.
 				if (this.plugins?.hasHandlers("tool_call")) {
 					for (const r of await this.plugins.emit("tool_call", { toolCallId: toolCall.id, toolName: toolCall.name, input: args })) {
 						const b = r as { block?: boolean; reason?: string; terminate?: boolean } | undefined;
 						if (b?.block) return { block: true, reason: b.reason ?? "Blocked by an extension", ...(b.terminate ? { terminate: true } : {}) };
 					}
 				}
-				// Off by default, like pi: commands run without a Yes/No prompt.
+				// Off by default: commands run without a Yes/No prompt.
 				// TIM_AGENT_CONFIRM=1 turns the risky-command check back on.
 				if (toolCall.name !== "bash" || env.TIM_AGENT_CONFIRM !== "1") return undefined;
 				const risk = assess(String((args as { command?: string }).command ?? ""));
@@ -361,7 +361,7 @@ export class Runtime {
 				this.reporter.status("working");
 				return ok ? undefined : { block: true, reason: "The user declined this command." };
 			},
-			// pi's tool_result: handlers chain; each sees the latest result and may patch it.
+			// tool_result: handlers chain; each sees the latest result and may patch it.
 			afterToolCall: async ({ toolCall, args, result, isError }) => {
 				const text = (result.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
 				// A successful call that was not blocked is the model moving on: past repeats no
@@ -392,7 +392,7 @@ export class Runtime {
 				if (stale) return { ...cur, content: withNote(cur.content as typeof result.content) } as never;
 				return changed ? (cur as never) : undefined;
 			},
-			// pi's context: handlers get the conversation without system messages and may return a new list.
+			// context: handlers get the conversation without system messages and may return a new list.
 			transformContext: async (messages) => {
 				if (!this.plugins?.hasHandlers("context")) return messages;
 				const isSys = (m: AgentMessage) => (m as { role: string }).role === "system";
@@ -406,21 +406,21 @@ export class Runtime {
 					}
 				}
 				if (!changed) return messages;
-				// The prompt and tools stay pi's: the current system message leads the returned list.
+				// The prompt and tools stay ta's: the current system message leads the returned list.
 				const head = messages.filter(isSys).at(-1);
 				return head ? [head, ...list] : list;
 			},
 		});
 		// History loaded from disk is already on disk; anything else in state
 		// (the system message the agent prepends for a new session) is written
-		// with the first turn, the way pi persists its prompt.
+		// with the first turn (the session format keeps the prompt that way).
 		for (const m of history) if (m !== this.pendingRules) this.written.add(m as object);
 
 		this.reporter = new TerminalReporter(process.stdout, env, (this.o.ownsPane ?? this.o.mode === "tui") ? "tui" : "print");
 		this.reporter.session = { path: () => this.session.path, resume: () => this.resumeArgv() };
 		this.reporter.progress = (this.o.mode === "tui" || this.o.ownsPane === true) && (loadUserSettings(env).terminalProgress ?? ((piSettings(env).terminal ?? {}) as { showTerminalProgress?: boolean }).showTerminalProgress) === true;
 		// Built-in memory is used only when no Hindsight plugin is enabled
-		// (npm:pi-hindsight replaces it: same recall/retain/tools as in pi).
+		// (npm:pi-hindsight replaces it: same recall/retain/tools).
 		const hs = this.hindsightPluginEnabled(env) ? undefined : loadHindsight(env);
 		if (hs) this.hindsight = new Hindsight(hs, log);
 
@@ -437,7 +437,7 @@ export class Runtime {
 			const msg = cur.length === 0 ? "thinking" : cur.length === 1 ? cur[0]! : `${cur[0]} +${cur.length - 1}`;
 			this.reporter.status("working", { msg });
 		};
-		// pi's agent events for extensions: turn_start, message_*, tool_execution_*.
+		// agent events for extensions: turn_start, message_*, tool_execution_*.
 		this.agent.subscribe(async (e) => {
 			const h = this.plugins;
 			if (!h) return;
@@ -447,7 +447,7 @@ export class Runtime {
 			} else if (e.type === "message_end") {
 				for (const r of await h.emit("message_end", { message: e.message })) {
 					const m = (r as { message?: { role?: string } } | undefined)?.message;
-					// A replacement keeps the role (pi); it is what gets saved.
+					// A replacement keeps the role; it is what gets saved.
 					if (m && m.role === (e.message as { role: string }).role) Object.assign(e.message as object, m);
 				}
 			} else if (e.type === "tool_execution_start") await h.emit(e.type, { toolCallId: e.toolCallId, toolName: e.toolName, args: e.args });
@@ -474,7 +474,7 @@ export class Runtime {
 		}
 	}
 
-	/** pi settings.retry (enabled, maxRetries, baseDelayMs, maxAgentDelayMs); TIM_AGENT_RETRIES overrides the count. */
+	/** settings.retry (enabled, maxRetries, baseDelayMs, maxAgentDelayMs); TIM_AGENT_RETRIES overrides the count. */
 	private retryPolicy(env: NodeJS.ProcessEnv): { max: number; base: number; cap: number } {
 		const r = (piSettings(env).retry ?? {}) as { enabled?: boolean; maxRetries?: number; baseDelayMs?: number; maxAgentDelayMs?: number };
 		const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
@@ -484,7 +484,7 @@ export class Runtime {
 	}
 
 	/**
-	 * Per-request options from pi's settings, as pi builds them: provider timeout
+	 * Per-request options from settings.json: provider timeout
 	 * (retry.provider.timeoutMs, else httpIdleTimeoutMs, default 5 min; 0 = none),
 	 * provider-level retries, websocket timeout, thinking budgets, cache retention.
 	 */
@@ -511,7 +511,7 @@ export class Runtime {
 		void this.plugins?.emit("session_info_changed", { name: this.session.settings().name });
 	}
 
-	/** pi's resources_discover: skill and prompt paths extensions return are loaded like --skill / --prompt-template. */
+	/** resources_discover: skill and prompt paths extensions return are loaded like --skill / --prompt-template. */
 	async discoverResources(reason: "startup" | "reload"): Promise<void> {
 		const h = this.plugins;
 		if (!h) return;
@@ -531,7 +531,7 @@ export class Runtime {
 		if (added.length) this.skills = [...this.skills, ...added];
 	}
 
-	/** pi's before_provider_request / after_provider_response hooks, only when an extension listens. */
+	/** before_provider_request / after_provider_response hooks, only when an extension listens. */
 	private providerHooks(): Record<string, unknown> {
 		const h = this.plugins;
 		if (!h) return {};
@@ -549,17 +549,20 @@ export class Runtime {
 		return o;
 	}
 
-	/** pi's variables for bash commands, read when each command starts, and its shell settings. */
+	/** Variables for bash commands, read when each command starts, and the shell settings. */
 	private shellContext(env: NodeJS.ProcessEnv) {
 		const ps = piSettings(env);
 		return {
 			vars: () => ({
-				PI_SESSION_ID: this.session?.id,
-				PI_SESSION_FILE: this.session && !this.session.ephemeral ? this.session.path : undefined,
-				PI_PROVIDER: this.providerId,
-				PI_MODEL: this.modelId ? parseRef(this.catalog, this.modelId, this.providerId).id : undefined,
-				PI_REASONING_LEVEL: this.agent?.state.thinkingLevel,
-				// --agent-dir is passed on to processes the agent starts (pi).
+				...bothNames({
+					SESSION_ID: this.session?.id,
+					SESSION_FILE: this.session && !this.session.ephemeral ? this.session.path : undefined,
+					PROVIDER: this.providerId,
+					MODEL: this.modelId ? parseRef(this.catalog, this.modelId, this.providerId).id : undefined,
+					REASONING_LEVEL: this.agent?.state.thinkingLevel,
+				}),
+				// The data folder is passed on to processes the agent starts (a ta started there uses it too).
+				TA_AGENT_DIR: agentDir(env),
 				PI_CODING_AGENT_DIR: agentDir(env),
 			}),
 			shell: typeof ps.shellPath === "string" ? ps.shellPath.replace(/^~(?=$|\/)/, env.HOME ?? "~") : undefined,
@@ -582,7 +585,7 @@ export class Runtime {
 	/** Prompt templates: discovered (project ones only when trusted) unless --no-prompt-templates, plus --prompt-template paths. */
 	private findTemplates() {
 		const env = this.o.env ?? process.env;
-		return loadTemplates(agentDir(env), this.o.cwd, this.o.promptTemplates ?? [], !this.o.noPromptTemplates).filter((t) => !t.path.startsWith(join(this.o.cwd, ".pi")) || isTrusted(this.o.cwd, env));
+		return loadTemplates(agentDir(env), this.o.cwd, this.o.promptTemplates ?? [], !this.o.noPromptTemplates).filter((t) => !(t.path.startsWith(join(this.o.cwd, ".ta")) || t.path.startsWith(join(this.o.cwd, ".pi"))) || isTrusted(this.o.cwd, env));
 	}
 
 	/** Every tool there is (before --tools / defaultTools / setActiveTools pick). */
@@ -591,7 +594,7 @@ export class Runtime {
 		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool()]);
 	}
 
-	/** pi's codemode tool; scripts call the active tools (and MCP tools, active or not). */
+	/** codemode tool; scripts call the active tools (and MCP tools, active or not). */
 	private codemodeTool() {
 		return makeCodemodeTool({
 			tools: () => dedupeTools([...this.agent.state.tools, ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? [])]),
@@ -612,11 +615,11 @@ export class Runtime {
 		const builtin = new Set(["read", "bash", "edit", "write"]);
 		let pool = tools;
 		// --no-tools: nothing but what --tools names; --no-builtin-tools: drop read/bash/edit/write.
-		// codemode is off unless named (--tools +codemode, defaultTools ["+codemode"]), as in pi.
+		// codemode is off unless named (--tools +codemode, defaultTools ["+codemode"]).
 		pool = pool.filter((t) => t.name !== CODEMODE_TOOL);
 		if (this.o.noTools) pool = this.o.tools ? tools : [];
 		else if (this.o.noBuiltinTools) pool = tools.filter((t) => !builtin.has(t.name));
-		// pi's defaultTools setting: plain names replace the built-in set, +name/-name adjust it.
+		// defaultTools setting: plain names replace the built-in set, +name/-name adjust it.
 		const def = piSettings(env).defaultTools as string[] | undefined;
 		if (Array.isArray(def) && !this.o.noTools) {
 			const plain = def.filter((x) => !/^[+-]/.test(x));
@@ -634,7 +637,7 @@ export class Runtime {
 	}
 
 	/**
-	 * pi /reload: rules files (as a system update when changed), skills,
+	 * /reload: rules files (as a system update when changed), skills,
 	 * templates, plugins, MCP servers. Returns what changed, for the UI.
 	 */
 	async reload(): Promise<string[]> {
@@ -721,7 +724,7 @@ export class Runtime {
 	}
 
 	/** Compact when over the threshold (or when forced). Returns true if it compacted. */
-	/** pi's compaction reason for the session_compact events: manual, threshold or overflow. */
+	/** compaction reason for the session_compact events: manual, threshold or overflow. */
 	private compactReason: "manual" | "threshold" | "overflow" = "threshold";
 
 	async maybeCompact(signal?: AbortSignal, opts: { force?: boolean; focus?: string; reason?: "manual" | "threshold" | "overflow" } = {}): Promise<boolean> {
@@ -772,7 +775,7 @@ export class Runtime {
 		}
 		const prev = this.session.lastCompaction();
 		const toSummarize = msgs.slice(start, k).filter((m) => !this.recallMsgs.has(m as object));
-		// pi's session_before_compact: an extension may cancel or provide the summary.
+		// session_before_compact: an extension may cancel or provide the summary.
 		let given: { summary: string; usage?: unknown } | undefined;
 		if (this.plugins?.hasHandlers("session_before_compact")) {
 			const preparation = { firstKeptEntryId, tokensBefore, messagesToSummarize: toSummarize, previousSummary: prev?.summary, isSplitTurn: false };
@@ -806,13 +809,13 @@ export class Runtime {
 		this.agent.state.messages = [...(system ? [system] : []), summaryMsg, ...kept];
 		const after = this.contextTokens();
 		this.o.onCompaction?.({ phase: "done", tokensBefore, tokensAfter: after, messages: toSummarize.length });
-		// pi's session_compact (pi-hindsight resets its per-session state on it).
+		// session_compact (pi-hindsight resets its per-session state on it).
 		await this.plugins?.emit("session_compact", { compactionEntry: this.session.getEntry(compactionId), fromExtension: !!given, reason: this.compactReason, willRetry: this.compactReason === "overflow" });
 		return true;
 	}
 
 	/**
-	 * One summarization request with the turn retry policy (pi retries summaries
+	 * One summarization request with the turn retry policy (summaries are retried
 	 * too): a proxy blip must not fail a compaction or a branch summary.
 	 */
 	private async summarizeRequest(request: unknown, kind: string, signal?: AbortSignal): Promise<{ text: string; usage?: unknown }> {
@@ -860,7 +863,7 @@ export class Runtime {
 	}
 
 	/**
-	 * pi /tree with a branch summary: summarize the path being left (from the
+	 * /tree with a branch summary: summarize the path being left (from the
 	 * current leaf back to the common ancestor with target), move the leaf to
 	 * target and append a branch_summary entry, so the next turn knows what
 	 * happened on the other branch. Without anything to summarize it just moves.
@@ -870,7 +873,7 @@ export class Runtime {
 		const left = this.session.abandonedPath(targetId);
 		const msgs = left.filter((e) => e.type === "message").map((e) => e.message as AgentMessage).filter((m) => m.role !== "system");
 		const oldLeafId = this.session.leafId;
-		// pi's session_before_tree: cancel, give the summary, or change its instructions.
+		// session_before_tree: cancel, give the summary, or change its instructions.
 		let given: string | undefined;
 		if (this.plugins?.hasHandlers("session_before_tree")) {
 			const preparation = { targetId, oldLeafId, entriesToSummarize: left, userWantsSummary: o.summarize, customInstructions: o.focus };
@@ -908,7 +911,7 @@ export class Runtime {
 		return done("summarized");
 	}
 
-	/** Switch model for the rest of the session (pi-compatible model_change entry). */
+	/** Switch model for the rest of the session (compatible model_change entry). */
 	setModel(id: string): void {
 		const { provider: provId, spec } = this.resolveRef(id);
 		const models = this.registry(provId, spec);
@@ -929,7 +932,7 @@ export class Runtime {
 		await this.plugins?.emit("model_select", { model: this.pluginModel(this.modelId), source: "set" });
 	}
 
-	/** Thinking levels this model accepts (pi's getSupportedThinkingLevels). */
+	/** Thinking levels this model accepts (getSupportedThinkingLevels). */
 	thinkingLevels(): Level[] {
 		return getSupportedThinkingLevels(this.agent.state.model as never) as Level[];
 	}
@@ -972,7 +975,7 @@ export class Runtime {
 	}
 
 	/**
-	 * Load pi plugins (see pi-ext.ts), then build the runtime with their tools,
+	 * Load plugins (see pi-ext.ts), then build the runtime with their tools,
 	 * and emit session_start. Use this instead of `new Runtime()`.
 	 */
 	static async create(o: RunOptions): Promise<Runtime> {
@@ -980,7 +983,7 @@ export class Runtime {
 		// Built-in providers (pi-ai's list) and the llama.cpp router are looked up while the plugins
 		// load, not after: they are independent and each takes tens of ms.
 		const providersEarly = Promise.all([o.builtinProviders ?? signedInBuiltins(env, o.log), o.llamaProvider ?? (env.PI_OFFLINE === "1" ? undefined : import("./llama.ts").then((m) => m.llamaProvider(env)))]);
-		// pi takes no lock, so ask herdr whether a pi pane has this session open:
+		// Other agents take no lock, so ask herdr whether another agent's pane has this session open:
 		// two writers in one transcript fork it. TIM_AGENT_FORCE=1 overrides.
 		if (o.session && env.TIM_AGENT_FORCE !== "1") {
 			const file = findSessionFile(sessionsRootOf(env, o.cwd), o.session);
@@ -994,10 +997,10 @@ export class Runtime {
 				};
 				const mine = real(file);
 				const pi = (await piSessionsInHerdr(env)).find((s) => real(s.path) === mine);
-				if (pi) throw new Error(`session ${o.session} is open in pi (herdr pane ${pi.pane}); quit pi there first, or open a copy (TIM_AGENT_FORCE=1 to override)`);
+				if (pi) throw new Error(`session ${o.session} is open in another agent (herdr pane ${pi.pane}); quit it there first, or open a copy (TA_FORCE=1 to override)`);
 			}
 		}
-		// -e paths load even with --no-extensions (pi).
+		// -e paths load even with --no-extensions.
 		const files = [...(o.noExtensions ? [] : pluginFiles(agentDir(env), env)), ...(o.extensions ?? []).filter((e) => !e.startsWith("builtin:")).flatMap((e) => resolvePlugin((o.cwd, e.replace(/^~(?=\/)/, process.env.HOME ?? "~")), agentDir(env)))];
 		let rt: Runtime | undefined;
 		let host: PiExtensionHost | undefined;
@@ -1030,9 +1033,9 @@ export class Runtime {
 			host.cliFlags = o.extFlags ?? {};
 			await host.load(files);
 		}
-		// pi's project_trust: for a folder with project config (.pi, .agents/skills) whose trust is not
+		// project_trust: for a folder with project config (.pi, .agents/skills) whose trust is not
 		// set for this run, the first extension answering yes/no decides; remember saves it.
-		if (host?.hasHandlers("project_trust") && env.TIM_AGENT_TRUST === undefined && (fileExists(join(o.cwd, ".pi")) || fileExists(join(o.cwd, ".agents", "skills")))) {
+		if (host?.hasHandlers("project_trust") && env.TIM_AGENT_TRUST === undefined && (fileExists(join(o.cwd, ".ta")) || fileExists(join(o.cwd, ".pi")) || fileExists(join(o.cwd, ".agents", "skills")))) {
 			for (const r of await host.emit("project_trust", { cwd: o.cwd })) {
 				const t = (r as { trusted?: string; remember?: boolean } | undefined)?.trusted;
 				if (t !== "yes" && t !== "no") continue;
@@ -1041,7 +1044,7 @@ export class Runtime {
 				break;
 			}
 		}
-		// pi: a --flag that no extension registered is an error.
+		// A --flag that no extension registered is an error.
 		const unknown = Object.keys(o.extFlags ?? {}).filter((f) => !host?.flagDefs.has(f));
 		if (unknown.length) throw new Error(`unknown option ${unknown.map((f) => `--${f}`).join(", ")}${host ? "" : " (no extension registers it)"}`);
 		const [builtins, llama] = await providersEarly;
@@ -1049,7 +1052,7 @@ export class Runtime {
 		rt.wirePlugins();
 		o.onRuntime?.(rt);
 		await host?.emit("session_start", { reason: o.startReason ?? (o.session || o.sessionStore ? "resume" : "startup"), ...(o.previousSessionFile ? { previousSessionFile: o.previousSessionFile } : {}) });
-		// pi's resources_discover: extensions add skill and prompt paths after session_start.
+		// resources_discover: extensions add skill and prompt paths after session_start.
 		if (host?.hasHandlers("resources_discover")) await rt.discoverResources("startup");
 		return rt;
 	}
@@ -1062,7 +1065,7 @@ export class Runtime {
 
 	/**
 	 * Transient failures (connection reset, 5xx, rate limit...): drop the failed
-	 * reply from context (context_edit, as pi) and continue from the same point,
+	 * reply from context (context_edit) and continue from the same point,
 	 * with exponential backoff. Context overflow is handled by compaction instead.
 	 */
 	private async retryTransient(): Promise<void> {
@@ -1114,13 +1117,11 @@ export class Runtime {
 		const out = provider ? [...webTools({ baseUrl: provider.baseUrl, apiKey: () => this.homeKey() })] : [];
 		const hs = this.hindsightPluginEnabled(env) ? undefined : loadHindsight(env);
 		if (hs) out.push(...hindsightTools(hs));
-		const dictate = dictateScript(env);
-		if (dictate) out.push(transcribeTool(dictate));
 		return out;
 	}
 
 	/**
-	 * pi /tree: move the session leaf to an entry (null = before the first one)
+	 * /tree: move the session leaf to an entry (null = before the first one)
 	 * and rebuild the model context from that branch. Everything loaded from the
 	 * file counts as written, so nothing is appended twice.
 	 */
@@ -1139,14 +1140,14 @@ export class Runtime {
 	/** The live context changed outside the loop (plugin context edits): resend it on the next request. */
 	private contextDirty = false;
 
-	/** Outcome of an assistant message, in pi's terms. */
+	/** Outcome of an assistant message. */
 	private outcome(m: AgentMessage | undefined): "completed" | "error" | "aborted" {
 		const r = (m as { stopReason?: string } | undefined)?.stopReason;
 		return r === "aborted" ? "aborted" : r === "error" ? "error" : "completed";
 	}
 
 	/**
-	 * Run a pi boundary event and apply what plugins return: context_edit
+	 * Run a boundary event and apply what plugins return: context_edit
 	 * entries change the live context too (not only the file), custom_message
 	 * entries are shown and kept. Returns true when a plugin asked to continue.
 	 */
@@ -1195,7 +1196,7 @@ export class Runtime {
 		return this.plugins?.virtualModels.get(`${provider}/${id}`);
 	}
 
-	/** Router state per branch (pi keeps it on the session branch as a custom entry). */
+	/** Router state per branch (kept on the session branch as a custom entry). */
 	private routerState(key: string): unknown {
 		let st: unknown;
 		for (const e of this.session.branch() as Array<{ type: string; customType?: string; data?: { key?: string; state?: unknown } }>) if (e.type === "custom" && e.customType === "virtual-model-state" && e.data?.key === key) st = e.data.state;
@@ -1244,13 +1245,13 @@ export class Runtime {
 	}
 	private virtualKeys = new Set<string>();
 
-	/** pi-style model objects for plugins: { provider, id, ... } from models.json, plus aliases the router knows. */
+	/** Model objects for plugins: { provider, id, ... } from models.json, plus aliases the router knows. */
 	private pluginModel(id: string): Record<string, unknown> {
 		const { provider, spec } = this.resolveRef(id);
 		return { ...(this.models.getModel(provider, spec.id) ?? {}), provider, id: spec.id, name: spec.name ?? spec.id };
 	}
 
-	/** What plugins get as ctx.modelRegistry (the subset pi plugins use). */
+	/** What plugins get as ctx.modelRegistry (the subset plugins use). */
 	private pluginRegistry() {
 		const listed = () => this.modelIds().map((id) => this.pluginModel(id));
 		return {
@@ -1298,7 +1299,7 @@ export class Runtime {
 		if (model) this.agent.state.model = model;
 	}
 
-	/** pi's auth.json, shared with pi (same lock). */
+	/** auth.json in the data folder (with its file lock). */
 	private credentials_?: FileCredentialStore;
 	private get credentials(): FileCredentialStore {
 		this.credentials_ ??= new FileCredentialStore(authPath(this.o.env ?? process.env));
@@ -1446,7 +1447,7 @@ export class Runtime {
 		if (!this.apiKeyP) {
 			this.apiKeyP = runKeyCommandAsync(this.provider.apiKey!.slice(1).trim()).then((k) => (this.apiKeyNow = k));
 		}
-		// A failed command is retried on the next request instead of failing the session (pi).
+		// A failed command is retried on the next request instead of failing the session.
 		return this.apiKeyP.catch((e) => {
 			this.apiKeyP = undefined;
 			throw e;
@@ -1455,7 +1456,7 @@ export class Runtime {
 
 	/** Key per provider, fetched once on first use. */
 	private keyFor(provider: string): Promise<string> {
-		// --api-key: this run's key for the provider picked at startup (pi: not saved).
+		// --api-key: this run's key for the provider picked at startup (not saved).
 		if (this.o.apiKey && provider === this.startProvider) return Promise.resolve(this.o.apiKey);
 		if (provider === HOME_PROVIDER) return this.homeKey();
 		let k = this.keys.get(provider);
@@ -1471,7 +1472,7 @@ export class Runtime {
 		return buildRegistry(this.catalog, (p) => this.keyFor(p), [{ provider, spec }], this.credentials);
 	}
 
-	/** Resume command for OSC 7577 (pi-compatible flags). */
+	/** Resume command for OSC 7577 (compatible flags). */
 	resumeArgv(): string[] {
 		// A plain command name: herdr rejects paths ("invalid_resume_argv"), and
 		// the installed bin is on PATH wherever ta was started from (every install has ta and tim-agent).
@@ -1479,7 +1480,7 @@ export class Runtime {
 	}
 
 	/**
-	 * pi's `!command` / `!!command`: run it in the shell here and record it as a
+	 * `!command` / `!!command`: run it in the shell here and record it as a
 	 * bashExecution message (sent to the model with the next prompt unless `!!`).
 	 * Extensions may take it over through user_bash ({ result } or { operations }).
 	 */
@@ -1535,7 +1536,7 @@ export class Runtime {
 					child.on("close", (code) => done(code ?? undefined));
 				});
 			}
-			// pi keeps the last part of long output and says so.
+			// Long output: keep the last part and say so.
 			const MAX = 50 * 1024;
 			const truncated = out.length > MAX;
 			result = { output: (truncated ? out.slice(-MAX) : out).replace(/\n+$/, ""), exitCode, cancelled, truncated };
@@ -1558,18 +1559,18 @@ export class Runtime {
 			this.recallMsgs.add(m as object);
 			input.push(m);
 		}
-		// pi enableSkillCommands: false turns /skill:name off (the text goes as typed).
+		// enableSkillCommands: false turns /skill:name off (the text goes as typed).
 		const skillCmds = piSettings(this.o.env ?? process.env).enableSkillCommands !== false;
 		const body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
-		// pi images.blockImages: attachments are not sent.
+		// images.blockImages: attachments are not sent.
 		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
-		// Attached images (Ctrl+V paste, @file.png): content blocks like pi's.
+		// Attached images (Ctrl+V paste, @file.png): image content blocks.
 		const userMsg = { role: "user", content: images.length ? [{ type: "text", text: body }, ...images] : body, timestamp: Date.now() } as AgentMessage;
 		input.push(userMsg);
 		if (this.plugins) {
 			await this.plugins.emit("input", { text, source: "interactive" });
-			// pi order: user message, then what before_agent_start injects
-			// (persisted as custom_message, so pi reloads it the same way).
+			// Order: user message, then what before_agent_start injects
+			// (persisted as custom_message, so a resume reloads it the same way).
 			this.persist(); // pending system message of a new session goes first
 			this.entryOf.set(userMsg as object, this.session.appendMessage(userMsg));
 			this.written.add(userMsg as object);
@@ -1589,7 +1590,7 @@ export class Runtime {
 		await this.plugins?.emit("agent_start", {});
 		try {
 			await this.agent.prompt(input);
-			// Overflow recovery (one attempt, as pi): omit the failed answer from
+			// Overflow recovery (one attempt): omit the failed answer from
 			// context, compact, then continue from the same user input.
 			const failed = this.agent.state.messages.at(-1);
 			if (failed?.role === "assistant" && isContextOverflow(failed as never, this.agent.state.model.contextWindow)) {
@@ -1602,7 +1603,7 @@ export class Runtime {
 				else this.agent.state.messages = [...this.agent.state.messages, failed];
 			}
 			await this.retryTransient();
-			// pi's agent_before_settle: a plugin may append entries and ask for one
+			// agent_before_settle: a plugin may append entries and ask for one
 			// more request (refusal-fallback after an errored or empty answer). Bounded.
 			for (let k = 0; k < 6 && this.plugins?.hasHandlers("agent_before_settle"); k++) {
 				if (!(await this.boundary("agent_before_settle", {}))) break;
@@ -1828,7 +1829,7 @@ function providerFromExtension(p: Record<string, unknown>): { id: string; spec: 
 	return { id, spec: { baseUrl: String(p.baseUrl), api, apiKey: p.apiKey as string | undefined, name: p.name as string | undefined, headers: p.headers as Record<string, string> | undefined, compat: p.compat as Record<string, unknown> | undefined, models } };
 }
 
-/** pi's BashExecutionMessage (a `!command` the user ran). */
+/** BashExecutionMessage (a `!command` the user ran). */
 export interface BashExecution {
 	role: "bashExecution";
 	command: string;
@@ -1841,7 +1842,7 @@ export interface BashExecution {
 	timestamp: number;
 }
 
-/** pi's bashExecutionToText: what the model sees for a `!command`. */
+/** bashExecutionToText: what the model sees for a `!command`. */
 export function bashExecutionToText(b: BashExecution): string {
 	let text = `Ran \`${b.command}\`\n`;
 	text += b.output ? `\`\`\`\n${b.output}\n\`\`\`` : "(no output)";
@@ -1851,7 +1852,7 @@ export function bashExecutionToText(b: BashExecution): string {
 	return text;
 }
 
-/** A flag value that is either text or a file path (pi: --system-prompt, --append-system-prompt). */
+/** A flag value that is either text or a file path (--system-prompt, --append-system-prompt). */
 function readMaybeFile(v: string, cwd: string): string {
 	const p = resolvePath(cwd, v.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
 	try {
@@ -1874,7 +1875,18 @@ function withAppended(prompt: string, extra: string[] | undefined, cwd: string):
 	return [prompt, ...parts].join("\n\n");
 }
 
-/** pi settings.json modelThinkingLevels["litellm/<id>"] (or bare id). */
+/**
+ * For commands the agent runs: each value as TA_CURRENT_<name> and as the older PI_<name> (scripts
+ * written for either). Not TA_<name>: TA_MODEL / TA_PROVIDER are settings, and a ta started by a
+ * command would take the parent's model as its own.
+ */
+function bothNames(v: Record<string, string | undefined>): Record<string, string | undefined> {
+	const out: Record<string, string | undefined> = {};
+	for (const [k, x] of Object.entries(v)) out[`TA_CURRENT_${k}`] = out[`PI_${k}`] = x;
+	return out;
+}
+
+/** settings.json modelThinkingLevels["litellm/<id>"] (or bare id). */
 function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): string | undefined {
 	try {
 		const d = JSON.parse(readText(join(agentDir(env), "settings.json"), "utf8")) as { modelThinkingLevels?: Record<string, string> };
@@ -1884,7 +1896,7 @@ function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): 
 	}
 }
 
-/** pi-ai providers that auth.json has a credential for (pi's /login): their models join the catalog. */
+/** pi-ai providers that auth.json has a credential for (/login): their models join the catalog. */
 export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string) => void): Promise<NonNullable<RunOptions["builtinProviders"]>> {
 	const ids = Object.keys(readAuth(env));
 	if (!ids.length || env.TIM_AGENT_BUILTIN_PROVIDERS === "0") return [];

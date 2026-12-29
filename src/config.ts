@@ -1,16 +1,17 @@
-// Model configuration: providers from pi's models.json. `litellm` is the home
+// Model configuration: providers from models.json in the data folder. `litellm` is the home
 // provider (web tools, router model list, bare model names); every other
 // provider with a supported API is selectable as "<provider>/<model>".
 //
-// models.json shape (pi's own file, read-only here):
+// models.json shape (read-only here):
 //   providers.litellm = { baseUrl, api: "openai-completions", apiKey, compat?, models: [{id, contextWindow, maxTokens, reasoning, input}] }
-// apiKey is either a literal or "!command" (pi's convention): the command's stdout is the key.
+// apiKey is either a literal or "!command": the command's stdout is the key.
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { savedApiKey } from "./user-settings.ts";
+import { dataDir } from "./naming.ts";
 
 export interface ModelSpec {
 	id: string;
@@ -29,7 +30,7 @@ export interface ProviderSpec {
 	headers?: Record<string, string>;
 	compat?: Record<string, unknown>;
 	models: ModelSpec[];
-	/** pi-ai built-in provider (openai-codex, anthropic, ...) signed in through pi's auth.json. */
+	/** pi-ai built-in provider (openai-codex, anthropic, ...) signed in through auth.json. */
 	builtin?: unknown;
 }
 
@@ -127,11 +128,12 @@ function runKeyCommand(cmd: string): string {
 	}
 }
 
+/** ta's data folder; see dataDir in naming.ts. */
 export function agentDir(env: NodeJS.ProcessEnv = process.env): string {
-	return env.TIM_AGENT_PI_DIR || env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+	return dataDir(env);
 }
 
-/** pi's settings.json (agent dir) merged with a trusted project's .pi/settings.json; {} when missing. */
+/** settings.json from the data folder; {} when missing. */
 export function piSettings(env: NodeJS.ProcessEnv = process.env): Record<string, any> {
 	const read = (f: string) => {
 		try {
@@ -166,7 +168,7 @@ export function sessionsRoot(env: NodeJS.ProcessEnv = process.env, cwd = process
 /** Shared with SessionStore (session.ts imports nothing from here, so the set lives in config). */
 export const flatRoots = new Set<string>();
 
-/** models.json to read: TIM_AGENT_MODELS (a tim-agent-only file, e.g. on hosts where pi has no litellm provider), else pi's. */
+/** models.json to read: TA_MODELS (a separate file for ta), else the data folder's. */
 export function modelsPath(env: NodeJS.ProcessEnv = process.env): string {
 	return env.TIM_AGENT_MODELS || join(agentDir(env), "models.json");
 }
@@ -182,7 +184,7 @@ export function loadProvider(path = modelsPath(), providerId = "litellm"): Provi
 	return { ...p, models: p.models ?? [] };
 }
 
-/** Resolve pi's apiKey convention. Never logs the key. */
+/** Resolve an apiKey (literal, env var name or !command). Never logs the key. */
 export function resolveApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv = process.env): string {
 	if (env.TIM_AGENT_API_KEY) return env.TIM_AGENT_API_KEY;
 	const saved = savedApiKey(env); // /login
@@ -192,7 +194,7 @@ export function resolveApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv
 	return runKeyCommand(apiKey.slice(1).trim());
 }
 
-/** pi's "litellm/<id>" form (pi --model, older sessions) -> the LiteLLM alias "<id>". */
+/** The "litellm/<id>" form (--model, older sessions) -> the LiteLLM alias "<id>". */
 export function normalizeModelId(id: string): string {
 	return id.startsWith("litellm/") ? id.slice("litellm/".length) : id;
 }

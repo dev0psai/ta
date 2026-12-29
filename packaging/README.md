@@ -32,7 +32,7 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
   running tabs. The `tim-agent` formula is uninstalled (and its taps untapped) once no process
   runs from `Cellar/tim-agent`: on that update, or by a later update or relaunch. The tarball keeps
   the npm package name `tim-agent` (file names `tim-agent-X.Y.Z.tgz`).
-- The tarball is the npm package: `dist/` (built without comments), `voice/`, README, LICENSE,
+- The tarball is the npm package: `dist/` (built without comments), README, LICENSE,
   package.json and `npm-shrinkwrap.json` (no source, no notes, no secrets).
 - The formula (in the tap, not here) installs it with Homebrew's node:
   `npm install --install-links <unpacked dir>` into `libexec`, plus `ta` / `tim-agent`
@@ -59,7 +59,7 @@ The tap repo is public and holds the tarball itself; the formula's `url` is the 
   Tool downloads are checked against their published SHA-256 sums.
 - **CI** (every push): gitleaks on the full history, the same package check, audit, signatures.
 - **Dependabot** (`.github/dependabot.yml`): alerts and security-update PRs between releases;
-  weekly version PRs for npm (pi packages grouped) and the workflow actions.
+  weekly version PRs for npm (@earendil-works packages grouped) and the workflow actions.
 
 ## Windows installer
 

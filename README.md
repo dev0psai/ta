@@ -1,9 +1,7 @@
 # ta
 
-`ta` is a coding agent for the terminal, built on pi's MIT-licensed core packages
-(`@earendil-works/pi-agent-core`, `pi-ai`, `pi-schema`, `pi-tui`, `pi-codemode`) without pi's
-app layer: no partner promotions, no telemetry. It reads and writes pi's session format, so pi
-and ta can open each other's sessions.
+`ta` is a coding agent for the terminal. It keeps requests small (four core tools, a short system
+prompt, compaction for long sessions), works with any model provider, and stops models that loop.
 
 ```bash
 brew install dev0psai/ta/ta                   # macOS / Linux
@@ -13,30 +11,38 @@ ta                                            # start (full-screen UI)
 
 ## What it does
 
-- **Full-screen UI** (default, as in pi; `--tui-mode regular` for a plain line UI): scrollable
-  transcript, mouse wheel, search (Ctrl+Shift+F), jump to latest (Ctrl+End), copy on select.
-- **Any pi-ai provider**: `/login` (or `ta auth login <provider>`) signs in to
-  Anthropic, OpenAI Codex, GitHub Copilot, xAI, Google and the rest, and stores the credential
-  in pi's `auth.json` (same lock as pi, so both share it). Custom providers come from
-  `~/.pi/agent/models.json`, as in pi.
+- **Full-screen UI** (default; `--tui-mode regular` for a plain line UI): scrollable transcript,
+  mouse wheel, search (Ctrl+Shift+F), jump to latest (Ctrl+End), copy on select.
+- **Any provider**: `/login` (or `ta auth login <provider>`) signs in to Anthropic, OpenAI Codex,
+  GitHub Copilot, xAI, Google and others, and stores the credential in `auth.json` in the data
+  folder. Custom providers (OpenAI-compatible servers, a LiteLLM router, llama.cpp) come from
+  `models.json`.
 - **Small requests**: four core tools (`bash`, `read`, `edit`, `write`) and a short system
   prompt; the first request is a few KB, and long sessions are compacted.
-- **pi-format sessions** (v3 JSONL under `~/.pi/agent/sessions`): resume pi sessions with
-  their compaction, context edits and custom messages; pi opens ta's.
-- **pi extensions and packages** load as they do in pi (see Plugins), plus MCP servers and
-  pi's codemode (`--tools +codemode`: scripts in pi's QuickJS sandbox that call the tools).
+- **Sessions** are v3 JSONL files: resumable with their compaction, context edits and custom
+  messages, and readable by other tools that use the same format.
+- **Extensions and packages** (see Extensions), MCP servers, and codemode (`--tools +codemode`:
+  scripts in a QuickJS sandbox that call the tools).
 - **Loop guard**: a model repeating the same call, or producing output that adds nothing new,
   is told to stop and then stopped, instead of running until the context fills.
 - **Images** in and out (paste, read, tool results), drawn in terminals that support it.
-- **Self-update**: `ta update` or `/update` installs the new release and reopens the
-  session (Homebrew, npm or the Windows installer).
-- **Risk gate (opt-in)**: off by default, like pi. With `TA_CONFIRM=1`, destructive
-  bash commands (recursive delete of broad paths, force push, `sudo`, service stops,
-  `curl | sh`…) ask first interactively and are refused headless unless `--yes`. It catches
-  accidents; it is not a sandbox.
+- **Self-update**: `ta update` or `/update` installs the new release and reopens the session
+  (Homebrew, npm or the Windows installer).
+- **Risk gate (opt-in)**: off by default. With `TA_CONFIRM=1`, destructive bash commands
+  (recursive delete of broad paths, force push, `sudo`, service stops, `curl | sh`…) ask first
+  interactively and are refused headless unless `--yes`. It catches accidents; it is not a sandbox.
 - **Optional integrations**: a LiteLLM router (models by alias, web search/fetch tools),
-  Hindsight long-term memory, local whisper.cpp transcription, and status for terminal session
-  managers (tsm, herdr). All are off unless configured.
+  Hindsight long-term memory, and status for terminal session managers (tsm, herdr). All are off
+  unless configured.
+
+## Data folder
+
+ta keeps models, settings, sessions, skills, extensions, themes, prompts, MCP servers and logins in
+one data folder: `TA_AGENT_DIR` if set (or `--agent-dir`), else `~/.pi/agent` when it exists (a
+setup that already has that folder keeps it, shared with other tools that use the same layout),
+else `~/.config/ta/agent`. A project can add its own `.ta/` folder (`.pi/` is also read): settings,
+prompts, skills, `mcp.json`, `SYSTEM.md`, `APPEND_SYSTEM.md`, loaded once the folder is trusted
+(`/trust`). ta's own settings live in `~/.config/ta`.
 
 ## Use
 
@@ -44,7 +50,7 @@ ta                                            # start (full-screen UI)
 ta                           # full-screen UI
 ta -p "fix the failing test" # headless; progress on stderr, answer on stdout
 git diff | ta -p -           # task from stdin
-ta --session 01a2663c        # resume (full id or 8+ char prefix), pi sessions too
+ta --session 01a2663c        # resume (full id or 8+ char prefix)
 ta -m anthropic/claude-opus-5-5 -t medium -n "auth refactor"
 ```
 
@@ -69,9 +75,7 @@ listed. Updates: `ta update`, or `/update` in a session.
 
 1. Install (above). Needs Node 22 or newer; on Windows install the Node MSI so `node.exe` and
    npm sit in `C:\Program Files\nodejs` (ta's update finds npm there).
-2. Sign in to a provider you have. These are pi-ai's providers, and the credential goes into
-   pi's `~/.pi/agent/auth.json` (ta and pi share it, so a machine already set up for pi needs
-   nothing here):
+2. Sign in to a provider you have. The credential goes into `auth.json` in the data folder:
 
    | you have | command | what happens |
    |---|---|---|
@@ -91,7 +95,7 @@ listed. Updates: `ta update`, or `/update` in a session.
 
 ### With a LiteLLM router (optional)
 
-With a `litellm` provider in `~/.pi/agent/models.json`, ta uses its model aliases by bare
+With a `litellm` provider in `models.json`, ta uses its model aliases by bare
 name (`-m main`), and its web tools go through that router's search endpoints:
 
 ```json
@@ -110,10 +114,10 @@ name (`-m main`), and its web tools go through that router's search endpoints:
 ```
 
 `apiKey` is a literal, the name of an environment variable, or `!command` whose stdout is the
-key (as in pi). Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
+key. Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
 `provider/model`. `TA_MODELS` points ta at a different file.
 
-**Thinking level on self-hosted servers:** pi-ai picks how to send the level from the host name
+**Thinking level on self-hosted servers:** the provider library picks how to send the level from the host name
 (deepseek.com, z.ai, …). Any other OpenAI-compatible server gets `reasoning_effort` only, and
 nothing at all when `compat.supportsReasoningEffort` is `false`, so `--thinking off` and
 `/thinking` would silently do nothing. ta warns once per model when that happens, and
@@ -126,52 +130,52 @@ self-update) but gets less day-to-day use.
 
 ## Rules files
 
-ta follows every rules file pi loads, plus its own:
+ta loads these rules files:
 
-- `~/.pi/agent/AGENTS.override.md` > `AGENTS.md` > `CLAUDE.md` (first found), pi's global rules.
-- `~/.config/ta/AGENTS.md` (`TA_AGENTS_MD` overrides the path), ta's global rules. Loaded together with pi's, no longer instead of it.
-- `.pi/APPEND_SYSTEM.md` in the working directory, else `~/.pi/agent/APPEND_SYSTEM.md`.
+- In the data folder: `AGENTS.override.md` > `AGENTS.md` > `CLAUDE.md` (first found).
+- `~/.config/ta/AGENTS.md` (`TA_AGENTS_MD` overrides the path), loaded as well.
+- `APPEND_SYSTEM.md` from the project's `.ta/` (or `.pi/`), else from the data folder.
 - One file per directory from `/` down to the working directory, with the same `AGENTS.override.md` > `AGENTS.md` > `CLAUDE.md` order.
 
-The same file is never loaded twice. A resumed session (including a pi session) gets every rules file that is new or changed since its prompt was built, as one system update written to the session, so the current rules always apply. `TA_RULES_REFRESH=0` turns that off.
+The same file is never loaded twice. A resumed session gets every rules file that is new or changed since its prompt was built, as one system update written to the session, so the current rules always apply. `TA_RULES_REFRESH=0` turns that off.
 
 ## Risky commands
 
-Commands run without a Yes/No prompt, as in pi. `TA_CONFIRM=1` turns on a check for a short list of destructive patterns (`sudo`, `rm -rf` on broad paths, force push, `git reset --hard`, stopping services, reboot, piping a download into a shell, …): the full-screen UI asks first, and headless runs refuse them unless `-y` is given.
+Commands run without a Yes/No prompt. `TA_CONFIRM=1` turns on a check for a short list of destructive patterns (`sudo`, `rm -rf` on broad paths, force push, `git reset --hard`, stopping services, reboot, piping a download into a shell, …): the full-screen UI asks first, and headless runs refuse them unless `-y` is given.
 
 ## One writer per session
 
-ta locks a session it opens (`<session>.lock`), and refuses a session that another ta holds. pi takes no lock, so before opening a session ta also asks herdr which session files pi panes have open, and refuses those too ("open in pi (herdr pane …)"). Quit pi there first, or open a copy. `TA_FORCE=1` overrides both checks. pi outside herdr is not detected.
+ta locks a session it opens (`<session>.lock`), and refuses a session that another ta holds. Other agents may take no lock, so before opening a session ta also asks herdr which session files other agents' panes have open, and refuses those too ("open in another agent (herdr pane …)"). Quit it there first, or open a copy. `TA_FORCE=1` overrides both checks. Agents outside herdr are not detected.
 
 Bash tool commands run without `HERDR_PANE_ID` (it is passed as `HERDR_TOOL_PANE_ID`), so a program a tool call starts, such as a test harness or another agent, cannot report into the agent's own pane and change its status or session label.
 
 ## Compaction
 
-Same rules and file format as pi, so either harness can resume a session the other compacted.
+Compaction entries use the standard session format, so other tools that read it can resume a compacted session.
 
 - **Auto:** when `context > contextWindow - reserveTokens`. Checked before each prompt and between tool turns inside a run.
 - **Overflow:** if the provider rejects a request as too long, the failed attempt is omitted (`context_edit`), the session is compacted once, and the run retries.
 - **Manual:** `/compact [focus]` in interactive mode, or `ta --session <id> --compact [-p "<focus>"]`. `/context` shows current usage and the threshold.
-- **Cut:** keeps about `keepRecentTokens` of recent messages and never splits a tool call from its result. Older messages are summarized in pi's structured format; a later compaction updates the previous summary. Read and modified file lists accumulate across compactions.
-- **Settings:** read from pi's `settings.json`: `compaction.enabled`, `reserveTokens` (16384), `keepRecentTokens` (20000), and per-model `modelOverrides` keyed `litellm/<id>` or `<id>`. Environment overrides: `TA_COMPACTION=0`, `TA_RESERVE_TOKENS`, `TA_KEEP_RECENT_TOKENS`.
+- **Cut:** keeps about `keepRecentTokens` of recent messages and never splits a tool call from its result. Older messages are summarized in a structured format; a later compaction updates the previous summary. Read and modified file lists accumulate across compactions.
+- **Settings:** read from `settings.json` in the data folder: `compaction.enabled`, `reserveTokens` (16384), `keepRecentTokens` (20000), and per-model `modelOverrides` keyed `litellm/<id>` or `<id>`. Environment overrides: `TA_COMPACTION=0`, `TA_RESERVE_TOKENS`, `TA_KEEP_RECENT_TOKENS`.
 - If summarization fails, nothing is written and the run continues.
 
 ## Full-screen UI
 
-On a terminal, `ta` opens a pi-tui interface; pipes, and `TA_UI=plain`, keep the line mode.
+On a terminal, `ta` opens its full-screen interface; pipes, and `TA_UI=plain`, keep the line mode.
 
 - **Screen:** answers render as markdown, each tool call gets one dim line, and a spinner shows while it works.
-- **Footer:** model, thinking level, context use, queued messages, and status lines from plugins (for example a pi quota extension).
+- **Footer:** model, thinking level, context use, queued messages, and status lines from extensions (for example a quota extension).
 - **Typing while it works:** Enter steers (delivered after the current tool batch); Alt+Enter (or Ctrl+Q) queues a follow-up for after the run.
-- **Keys:** Esc aborts the run and clears the queue. Ctrl+C clears the editor, interrupts a run, and quits when pressed twice. Ctrl+D on an empty editor quits. Shift+Tab cycles the thinking level through the levels the model supports (as pi).
+- **Keys:** Esc aborts the run and clears the queue. Ctrl+C clears the editor, interrupts a run, and quits when pressed twice. Ctrl+D on an empty editor quits. Shift+Tab cycles the thinking level through the levels the model supports.
 - **Keys (more):** Ctrl+P / Shift+Ctrl+P cycle models (the `/scoped-models` set, else all), Ctrl+L opens the model picker. Ctrl+G edits the prompt in `$VISUAL`/`$EDITOR`. Ctrl+V pastes a clipboard image (sent with the next message). Alt+Up takes queued messages back into the editor. Ctrl+O expands/folds all tool output, Ctrl+T hides the thinking indicator. Esc twice on an empty editor opens `/tree`. `/hotkeys` lists every key.
 - **Attachments:** `@path` in a message attaches the file: text is inlined, images are sent as images (`@"name with spaces.png"` works). Words like `@someone` that are not files stay as written.
 - **Pictures in the transcript:** shown up to 40 × 15 cells (aspect kept). Change with `"terminal": { "imageWidthCells": 60, "imageHeightCells": 30 }` in settings, or `"showImages": false` for a text marker.
-- **Startup flags (as pi):** `ta [@files...] [messages...]` sends them first; `-c/--continue` reopens this folder's latest session; `-r/--resume` opens the picker; `--fork <id>` copies a session here and continues it; `--no-session` writes nothing; `--tools read,bash` / `--exclude-tools 'web_*'` (pi's syntax: plain names replace the set, `+name`/`-name` adjust it); `--append-system-prompt <text|file>`; `--no-mcp`, `--no-extensions`, `--no-skills`, `--no-context-files`; `--list-models [search]`.
-- **All providers:** every provider in `~/.pi/agent/models.json` with an API ta speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, env var name or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and pi's `defaultProvider`/`defaultModel` are honoured. `--list-models` shows everything and which providers were skipped.
-- **Machine modes (as pi):** `--mode json "task"` prints the session header and every event as JSON lines, then exits. `--mode rpc` reads commands from stdin and writes `{type:"response"}` records and events to stdout, one JSON object per line (LF only): `prompt` (with `streamingBehavior` steer/followUp while busy), `steer`, `follow_up`, `abort`, `clear_queue`, `new_session`, `get_state`, `get_messages`, `get_entries`, `set_model`, `cycle_model`, `get_available_models`, `set_thinking_level`, `cycle_thinking_level`, `set_steering_mode`, `set_follow_up_mode`, `compact`, `get_session_stats`, `get_last_assistant_text`, `set_session_name`, `get_commands`, `export_html`. Closing stdin finishes the running prompt and exits.
-- **Settings (`/settings`):** steering and follow-up mode (one at a time or all), per-model thinking level (`modelThinkingLevels`, also read from pi's settings), progress in the terminal tab (OSC 9;4), branch summary on `/tree`.
-- **Commands** (pi's set, plus a few of ta's own). Type `/` to see them all; Tab completes commands and paths.
+- **Startup flags:** `ta [@files...] [messages...]` sends them first; `-c/--continue` reopens this folder's latest session; `-r/--resume` opens the picker; `--fork <id>` copies a session here and continues it; `--no-session` writes nothing; `--tools read,bash` / `--exclude-tools 'web_*'` (plain names replace the set, `+name`/`-name` adjust it); `--append-system-prompt <text|file>`; `--no-mcp`, `--no-extensions`, `--no-skills`, `--no-context-files`; `--list-models [search]`.
+- **All providers:** every provider in `models.json` with an API ta speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, env var name or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and `defaultProvider`/`defaultModel` from settings.json are honoured. `--list-models` shows everything and which providers were skipped.
+- **Machine modes:** `--mode json "task"` prints the session header and every event as JSON lines, then exits. `--mode rpc` reads commands from stdin and writes `{type:"response"}` records and events to stdout, one JSON object per line (LF only): `prompt` (with `streamingBehavior` steer/followUp while busy), `steer`, `follow_up`, `abort`, `clear_queue`, `new_session`, `get_state`, `get_messages`, `get_entries`, `set_model`, `cycle_model`, `get_available_models`, `set_thinking_level`, `cycle_thinking_level`, `set_steering_mode`, `set_follow_up_mode`, `compact`, `get_session_stats`, `get_last_assistant_text`, `set_session_name`, `get_commands`, `export_html`. Closing stdin finishes the running prompt and exits.
+- **Settings (`/settings`):** steering and follow-up mode (one at a time or all), per-model thinking level (`modelThinkingLevels`, also read from the data folder's `settings.json`), progress in the terminal tab (OSC 9;4), branch summary on `/tree`.
+- **Commands**. Type `/` to see them all; Tab completes commands and paths.
 
 | Command | What it does |
 |---|---|
@@ -181,7 +185,7 @@ On a terminal, `ta` opens a pi-tui interface; pipes, and `TA_UI=plain`, keep the
 | `/settings` | theme, default model and thinking, update check |
 | `/new` | start a new session |
 | `/resume [all\|id]` | picker of this folder's sessions (`all`: every folder); type to filter |
-| `/tree` | move to another point of this session: a user message goes back to the editor and the next send starts a new branch; old branches stay in the file. Leaving a branch offers a summary of it (pi's `branch_summary`, so the next turn knows what happened there; `/settings` → branch summary turns the question off). Shift+L labels an entry; Ctrl+U shows only your messages, Ctrl+L only labeled entries, Ctrl+A everything including tool results, Ctrl+D the default view |
+| `/tree` | move to another point of this session: a user message goes back to the editor and the next send starts a new branch; old branches stay in the file. Leaving a branch offers a summary of it (a `branch_summary` entry, so the next turn knows what happened there; `/settings` → branch summary turns the question off). Shift+L labels an entry; Ctrl+U shows only your messages, Ctrl+L only labeled entries, Ctrl+A everything including tool results, Ctrl+D the default view |
 | `/fork` | new session from an earlier user message (the copy ends just before it; its text goes to the editor) |
 | `/clone` | copy this session into a new one at the same position |
 | `/import <path>` | open a session file (.jsonl) |
@@ -192,57 +196,57 @@ On a terminal, `ta` opens a pi-tui interface; pipes, and `TA_UI=plain`, keep the
 | `/share` | upload the HTML as a secret GitHub gist (needs `gh`) |
 | `/bug [text]` | open a public GitHub issue with your text, the version and platform; shows it and asks first (needs `gh`) |
 | `/reload` | re-read rules files (changed ones are added as a system update), skills, templates, plugins, MCP servers |
-| `/mcp [on\|off\|reconnect <name>]` | MCP servers from pi's `mcp.json`: status, turn off/on (saved for ta only), reconnect |
-| `/trust [off]` | load this folder's `.pi/prompts` and `.pi/mcp.json` |
-| `/login`, `/logout` | sign in to / out of a provider (pi-ai's providers, stored in pi's `auth.json`; `litellm` keeps ta's own key in `~/.config/ta/auth.json`, mode 600) |
+| `/mcp [on\|off\|reconnect <name>]` | MCP servers from `mcp.json`: status, turn off/on (saved for ta only), reconnect |
+| `/trust [off]` | load this folder's `.ta/` (or `.pi/`) prompts and `mcp.json` |
+| `/login`, `/logout` | sign in to / out of a provider (stored in the data folder's `auth.json`; `litellm` keeps ta's own key in `~/.config/ta/auth.json`, mode 600) |
 | `/litellm` | models the LiteLLM proxy serves (`/v1/models`) |
-| `/plugins [on\|off <name>]` | pi plugins |
+| `/plugins [on\|off <name>]` | extensions |
 | `/changelog`, `/version`, `/hotkeys` | release notes, version + update check, keys |
-| `/<template> [args]` | pi prompt templates from `~/.pi/agent/prompts/*.md` (and `.pi/prompts` in trusted folders), with pi's `$1`, `$@`, `${1:-default}` substitutions |
+| `/<template> [args]` | prompt templates from the data folder's `prompts/*.md` (and the project's `.ta/prompts` in trusted folders), with `$1`, `$@`, `${1:-default}` substitutions |
 | `/skill:<name>` | run a skill |
 | `/quit` | exit |
 
-**pi extensions:** besides tools and commands, plugins get pi's run events (`turn_end` / `agent_before_settle` with context edits and continue, `agent_settled`, `model_select`), model and thinking switching, the model registry, `sendUserMessage`, editor text, key listeners, shortcuts and widgets. So extensions that switch models on a refusal, add dictation (`voice-input.ts`, shipped in `voice/`) or refresh the model list work as in pi. Turn them on with `/plugins on <name>`.
+**Extensions:** besides tools and commands, extensions get the run events (`turn_end` / `agent_before_settle` with context edits and continue, `agent_settled`, `model_select`), model and thinking switching, the model registry, `sendUserMessage`, editor text, key listeners, shortcuts and widgets. So extensions that switch models on a refusal or refresh the model list work. Turn them on with `/plugins on <name>`.
 
 **Loop guard:** a tool call repeated with identical arguments is blocked from its second run (the model is told to change approach), and a call straight after a block stops the run; outputs that keep adding nothing new get a warning and then stop the run; a request stops at 200 tool calls. `TA_MAX_REPEATS`, `TA_MAX_STALE`, `TA_MAX_TOOL_CALLS` change the limits (0 = off).
 
-**Edit tool:** like pi's, one call can carry several disjoint replacements (`edits[]`); the single `old_text`/`new_text` form still works.
+**Edit tool:** one call can carry several disjoint replacements (`edits[]`); the single `old_text`/`new_text` form still works.
 
-**MCP:** stdio and streamable-HTTP servers from `~/.pi/agent/mcp.json` connect in the background at start; their tools reach the model directly as `mcp__<server>__<tool>`. HTTP servers without an `Authorization` header can sign in with OAuth: `/mcp` shows 🔒 when a server needs it, `/mcp login <name>` opens the browser (discovery, dynamic client registration or `oauth.clientId`, PKCE; over SSH paste the redirected URL), tokens go to `~/.config/ta/mcp-auth.json` (mode 600, never pi's file) and refresh on their own; `/mcp logout <name>` deletes them. `TA_MCP=0` turns MCP off.
+**MCP:** stdio and streamable-HTTP servers from `mcp.json` (data folder, plus the trusted project's) connect in the background at start; their tools reach the model directly as `mcp__<server>__<tool>`. HTTP servers without an `Authorization` header can sign in with OAuth: `/mcp` shows 🔒 when a server needs it, `/mcp login <name>` opens the browser (discovery, dynamic client registration or `oauth.clientId`, PKCE; over SSH paste the redirected URL), tokens go to `~/.config/ta/mcp-auth.json` (mode 600, separate from the data folder) and refresh on their own; `/mcp logout <name>` deletes them. `TA_MCP=0` turns MCP off.
 
 **Settings file:** `~/.config/ta/settings.json` (written by `/settings`, `/scoped-models`, `/trust`, `/mcp off`). Environment variables win over it.
 - **Risky commands:** no prompt by default. With `TA_CONFIRM=1`, a y/n dialog that defaults to No.
 
 ## herdr
 
-Inside a herdr pane (`HERDR_ENV=1`), ta reports to the herdr socket the way pi's `herdr-agent-state` extension does. herdr 0.9 ignores OSC 7501, so these socket reports are how it gets status.
+Inside a herdr pane (`HERDR_ENV=1`), ta reports to the herdr socket (the `herdr-agent-state` protocol). herdr 0.9 ignores OSC 7501, so these socket reports are how it gets status.
 
 - **Status:** `idle` → `working` → `done`, or `blocked` for a risky-command prompt (only with `TA_CONFIRM=1`).
 - **Resume:** reports the session path and `resume_argv` = `ta --session <id>`, so herdr brings the session back after a server restart. herdr requires a plain command name there, not a path.
 - **Quit:** `/quit` releases the pane, so herdr won't resume it. Ctrl+C twice keeps the resume entry.
 - `TA_HERDR=0` turns this off.
 
-## pi parity
+## Tools, skills, defaults
 
-- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`; `transcribe_audio` (local whisper.cpp: pi's `pi-dictate` script, else the bundled `voice/ta-dictate`). Each is added only when its backend exists on the host. `TA_TOOLS=core` keeps just the four core tools.
-- **Skills:** found where pi finds them: `~/.pi/agent/skills`, `~/.agents/skills`, pi packages, and project `.pi/skills` / `.agents/skills`. They are advertised in the system prompt; `/skill:name args` forces one.
-- **Defaults:** pi's `defaultModel` (litellm provider) and `defaultThinkingLevel` from `settings.json`.
+- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`. Each is added only when its backend exists on the host. `TA_TOOLS=core` keeps just the four core tools.
+- **Skills:** the data folder's `skills/`, `~/.agents/skills`, extension packages, and the project's `.ta/skills` (or `.pi/skills`) / `.agents/skills`. They are advertised in the system prompt; `/skill:name args` forces one.
+- **Defaults:** `defaultModel` and `defaultThinkingLevel` from the data folder's `settings.json`.
 - **One writer per session:** `<session>.jsonl.lock`. Resuming a session that another live process holds is refused (`TA_FORCE=1` overrides).
 - **herdr:** the session id is also reported as pane metadata tokens (`session`, `session_file`). herdr stores `agent_session` only for its built-in agents; other tools can read the tokens.
 
-## Plugins (pi extensions and packages)
+## Extensions and packages
 
-ta hosts pi plugins unchanged, using the part of pi's extension API that they rely on: events (`session_start`, `input`, `before_agent_start`, `agent_end`, `session_shutdown`), `registerTool`, `registerCommand`, `sendMessage`, footer status, and select/input/confirm dialogs. pi's package names (`@mariozechner/*`, `@sinclair/typebox`) are mapped to tim-agent's copies.
+ta loads extensions written for its extension API unchanged: events (`session_start`, `input`, `before_agent_start`, `agent_end`, `session_shutdown`), `registerTool`, `registerCommand`, `sendMessage`, footer status, and select/input/confirm dialogs. The package names extensions import (`@mariozechner/*`, `@earendil-works/*`, `@sinclair/typebox`) are mapped to ta's copies.
 
-- **What loads:** `~/.config/ta/plugins.json` → `{"plugins": ["my-extension.ts", "npm:pi-hindsight"]}`. Names resolve against `~/.pi/agent/extensions`; `npm:<pkg>` resolves against pi's package directory. With no file, `ai-quota-status.ts` and `voice-input.ts` load if they exist there. `TA_PLUGINS` (comma list, `""` = none) overrides the file.
+- **What loads:** `~/.config/ta/plugins.json` → `{"plugins": ["my-extension.ts", "npm:pi-hindsight"]}`. Names resolve against the data folder's `extensions/`; `npm:<pkg>` against its npm package directory. With no file, `ai-quota-status.ts` and `voice-input.ts` load if they exist there. `TA_PLUGINS` (comma list, `""` = none) overrides the file.
 - **`/plugins`:** lists what is available and on; `/plugins on|off <name>` edits the file and takes effect in the next session.
-- **Hindsight is a plugin:** with `npm:pi-hindsight` on, recall, retain, the `hindsight_*` tools, `/hindsight`, footer status and package skills all come from your pi package, including local patches. Recall is stored as a `custom_message`, so pi reads it back the same way. When the plugin is off, a small built-in fallback is used if `~/.hindsight/config` exists; `TA_HINDSIGHT=0` turns that off too.
-- **Packages (as `pi install`):** `ta install npm:<pkg>[@ver]`, `git:<host/path>[@ref]` or a URL, or a local path; `ta remove <source>`; `ta list`. npm and git packages go into `~/.config/ta/packages` (pi's install is not touched) and are enabled in plugins.json as `pkg:<name>`; local paths load in place. Extensions and skills are found as pi finds them (the `pi` manifest in package.json, else `extensions/` and `skills/`).
-- A plugin that needs pi API ta lacks (for example voice-input's editor hooks) fails to load. It is skipped and shown as "failed to load" in `/plugins`.
+- **Hindsight is an extension:** with `npm:pi-hindsight` on, recall, retain, the `hindsight_*` tools, `/hindsight`, footer status and package skills all come from that package. Recall is stored as a `custom_message`. When it is off, a small built-in fallback is used if `~/.hindsight/config` exists; `TA_HINDSIGHT=0` turns that off too.
+- **Packages:** `ta install npm:<pkg>[@ver]`, `git:<host/path>[@ref]` or a URL, or a local path; `ta remove <source>`; `ta list`. npm and git packages go into `~/.config/ta/packages` and are enabled in plugins.json as `pkg:<name>`; local paths load in place. A package lists its extensions and skills in the `pi` field of its package.json (the manifest name of this extension format), else in `extensions/` and `skills/`.
+- An extension that needs API ta lacks fails to load. It is skipped and shown as "failed to load" in `/plugins`.
 
 ## Colours
 
-ta has its own look by default (theme `tim`): a teal/amber palette, `❯` before your messages, and tool calls as one status line (`●` running/ok, `✗` error, with the time) with the output on a `│` rail, no filled boxes. `TA_THEME=pi` switches to pi's look and colour theme: the theme named in pi's `settings.json` (`theme`, `dark` by default, `dark/light` = auto), loaded from `~/.pi/agent/themes/<name>.json` or pi's built-in theme files. `TA_THEME=<name>` loads that pi theme file directly. Colours go through pi-tui's converter, so truecolor and 256-colour terminals both work. Plugins get the active theme through `ctx.ui.theme`. Hosts without pi fall back to a bundled copy of pi's dark theme.
+ta has its own look by default (theme `ta`): a teal/amber palette, `❯` before your messages, and tool calls as one status line (`●` running/ok, `✗` error, with the time) with the output on a `│` rail, no filled boxes. Other themes: `dark`, `light`, or a theme file from the data folder's `themes/<name>.json` (`/settings` → theme, or `TA_THEME=<name>`); they draw tool calls as boxes. Colours work on truecolor and 256-colour terminals. Extensions get the active theme through `ctx.ui.theme`.
 
 ### Update check
 
@@ -270,5 +274,4 @@ installer and the Homebrew formula. See `packaging/README.md`.
 
 ## License
 
-MIT. Built on pi's MIT-licensed packages by Earendil Works.
-
+MIT. Built on the MIT-licensed `@earendil-works/pi-*` packages by Earendil Works (agent core, model providers, terminal UI, codemode).

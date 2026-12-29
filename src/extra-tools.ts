@@ -1,15 +1,12 @@
 // Tools that pi gets from extensions (web search, memory, transcription), rebuilt small:
 //   web_search / web_fetch   LiteLLM search_tools proxy (Brave, Tavily fallback)
 //   hindsight_recall / _retain / _reflect   explicit memory, next to the automatic recall/retain
-//   transcribe_audio         local whisper.cpp through the dictation script (pi's, or voice/ta-dictate.*)
 // Each tool is registered only when its backend is configured on this host,
 // so a host without it pays no prompt tokens for a tool that cannot work.
 
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
 import type { HindsightConfig } from "./hindsight.ts";
@@ -161,39 +158,4 @@ export function hindsightTools(cfg: HindsightConfig): AgentTool<any>[] {
 			},
 		},
 	];
-}
-
-/**
- * The dictation script: PI_DICTATE_BIN, pi's (~/.pi/agent/bin/pi-dictate.*), else the one bundled
- * with tim-agent (voice/ta-dictate.*).
- */
-export function dictateScript(env: NodeJS.ProcessEnv = process.env): string | undefined {
-	const ext = process.platform === "win32" ? "cmd" : "sh";
-	if (env.PI_DICTATE_BIN) return existsSync(env.PI_DICTATE_BIN) ? env.PI_DICTATE_BIN : undefined;
-	return [join(homedir(), ".pi", "agent", "bin", `pi-dictate.${ext}`), join(dirname(fileURLToPath(import.meta.url)), "..", "voice", `ta-dictate.${ext}`)].find((p) => existsSync(p));
-}
-
-export function transcribeTool(script: string): AgentTool<any> {
-	return {
-		name: "transcribe_audio",
-		label: "transcribe_audio",
-		description: "Transcribe a local audio or video file to text (local whisper.cpp, offline).",
-		parameters: obj({ path: str({ description: "Audio/video file path" }), language: opt(str({ description: "e.g. en, ru; omit to detect" })) }),
-		execute: (_id, p, signal) =>
-			new Promise((done) => {
-				const target = String(p.path).startsWith("~") ? join(homedir(), String(p.path).slice(1)) : String(p.path);
-				if (!existsSync(target)) return done(text(`No such file: ${target}`, true));
-				const env = { ...process.env, ...(p.language ? { PI_DICTATE_LANG: String(p.language) } : {}) };
-				const child =
-					process.platform === "win32"
-						? spawn("cmd.exe", ["/c", script, "file", target], { env, signal })
-						: spawn("bash", ["-lc", 'PI_DICTATE_AUDIO="$1" exec "$0" file', script, target], { env, signal });
-				let out = "";
-				let err = "";
-				child.stdout.on("data", (d) => (out += d));
-				child.stderr.on("data", (d) => (err += d));
-				child.on("error", (e) => done(text(`transcription failed: ${e.message}`, true)));
-				child.on("close", (code) => done(code === 0 && out.trim() ? text(out.trim()) : text(`Transcription failed: ${(err || "unknown").trim().slice(0, 500)}`, true)));
-			}),
-	};
 }
