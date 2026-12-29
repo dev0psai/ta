@@ -1,8 +1,8 @@
 // Startup check for a newer ta release.
 //
-// The repo is private, so the public API answers 404. Order: `gh api` (uses the
-// host's gh login), then GH_TOKEN / GITHUB_TOKEN over https, then an anonymous
-// request (works if the repo is ever public). Any failure is silent.
+// Order: the public API over https (GH_TOKEN / GITHUB_TOKEN when set, else
+// anonymous: no login needed), then `gh api` (a private fork, or GitHub's
+// anonymous limit of 60 requests an hour reached). Any failure is silent.
 // The answer (also a failed lookup) is cached for 1 hour in
 // ~/.cache/ta/update.json, shared by all tabs on the host, so 30 tabs
 // cost at most one GitHub call an hour. TIM_AGENT_UPDATE_CHECK=0 turns it off.
@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadUserSettings } from "./user-settings.ts";
 
-export const REPO = "bikboy/ta";
+export const REPO = "dev0psai/ta";
 export const TTL_MS = 3600_000;
 const TIMEOUT_MS = 5000;
 
@@ -80,11 +80,12 @@ async function viaHttps(env: NodeJS.ProcessEnv): Promise<string | undefined> {
 export type Fetcher = (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 
 /** Latest release tag (e.g. "v0.7.9"), from cache or GitHub; undefined when unknown. */
-export async function latestRelease(env: NodeJS.ProcessEnv = process.env, fetchers: Fetcher[] = [viaGh, viaHttps], now = Date.now(), force = false): Promise<string | undefined> {
+export async function latestRelease(env: NodeJS.ProcessEnv = process.env, fetchers: Fetcher[] = [viaHttps, viaGh], now = Date.now(), force = false): Promise<string | undefined> {
 	const file = cacheFile(env);
 	if (!force) try {
-		const c = JSON.parse(readFileSync(file, "utf8")) as { checked: number; latest?: string };
-		if (now - c.checked < TTL_MS) return c.latest;
+		const c = JSON.parse(readFileSync(file, "utf8")) as { checked: number; latest?: string; repo?: string };
+		// An answer about another repo (the releases moved) does not count.
+		if (now - c.checked < TTL_MS && c.repo === REPO) return c.latest;
 	} catch {}
 	let latest: string | undefined;
 	for (const f of fetchers) {
@@ -94,7 +95,7 @@ export async function latestRelease(env: NodeJS.ProcessEnv = process.env, fetche
 	// Failures are cached too, so hosts without gh/token do not retry on every start.
 	try {
 		mkdirSync(join(file, ".."), { recursive: true });
-		writeFileSync(file, JSON.stringify({ checked: now, latest }));
+		writeFileSync(file, JSON.stringify({ checked: now, latest, repo: REPO }));
 	} catch {}
 	return latest;
 }
