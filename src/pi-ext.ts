@@ -74,6 +74,15 @@ function installAliases(): void {
 		cache.set(spec, url);
 		return url;
 	};
+	// @earendil-works/pi-coding-agent: types only for most extensions; CustomEditor (value) comes
+	// from ta's pi-compat (compiled next to this file, or the .ts source when running from src).
+	const compat = (): string => {
+		for (const f of ["./pi-compat.js", "./pi-compat.ts"]) {
+			const p = fileURLToPath(new URL(f, import.meta.url));
+			if (existsSync(p)) return pathToFileURL(p).href;
+		}
+		return "data:text/javascript,export default {};";
+	};
 	const map: Record<string, string> = {
 		"@mariozechner/pi-tui": "@earendil-works/pi-tui",
 		"@mariozechner/pi-ai": "@earendil-works/pi-ai",
@@ -87,7 +96,7 @@ function installAliases(): void {
 			// pi-coding-agent itself: plugins import only types from it (stripped),
 			// but a value import gets an empty module rather than a crash.
 			if (specifier === "@mariozechner/pi-coding-agent" || specifier === "@earendil-works/pi-coding-agent") {
-				return { url: "data:text/javascript,export default {};", shortCircuit: true };
+				return { url: compat(), shortCircuit: true };
 			}
 			if (target) {
 				const url = resolveOurs(target);
@@ -134,8 +143,14 @@ async function importPlugin(f: string): Promise<Record<string, unknown>> {
 				const where = at(to);
 				if (where) alias[from] = where;
 			}
-			// pi-coding-agent: plugins import only types from it; an empty module for value imports.
-			alias["@mariozechner/pi-coding-agent"] = alias["@earendil-works/pi-coding-agent"] = fileURLToPath(new URL("./empty-module.js", import.meta.url)); // not .pathname: "/C:/…" on Windows
+			// pi-coding-agent: types only, plus CustomEditor for custom editors (ta's pi-compat).
+			alias["@mariozechner/pi-coding-agent"] = alias["@earendil-works/pi-coding-agent"] = (() => {
+				for (const f of ["./pi-compat.js", "./pi-compat.ts"]) {
+					const p = fileURLToPath(new URL(f, import.meta.url));
+					if (existsSync(p)) return p;
+				}
+				return fileURLToPath(new URL("./empty-module.js", import.meta.url));
+			})();
 			jitiInstance = createJiti(import.meta.url, { moduleCache: false, alias });
 		}
 		return (await jitiInstance.import(f)) as Record<string, unknown>;
@@ -207,6 +222,8 @@ export interface HostRuntime {
 	setThemeByName?(name: string): boolean;
 	setHeader?(factory?: unknown): void;
 	setFooter?(factory?: unknown): void;
+	getEditorComponent?(): unknown;
+	setEditorComponent?(factory?: unknown): void;
 	addAutocompleteProvider?(factory: (current: unknown) => unknown): void;
 	hasPendingMessages?(): boolean;
 	// API pieces ta provides (all optional; missing ones throw a clear error).
@@ -289,6 +306,8 @@ export interface HostCtx {
 		setWorkingIndicator(options?: { frames?: string[]; intervalMs?: number }): void;
 		setHeader(factory?: unknown): void;
 		setFooter(factory?: unknown): void;
+		getEditorComponent(): unknown;
+		setEditorComponent(factory?: unknown): void;
 		addAutocompleteProvider(factory: (current: unknown) => unknown): void;
 	};
 }
@@ -493,6 +512,8 @@ export class PiExtensionHost {
 				setWorkingIndicator: (options) => host.rt.setWorkingIndicator?.(options),
 				setHeader: (factory) => host.rt.setHeader?.(factory),
 				setFooter: (factory) => host.rt.setFooter?.(factory),
+				getEditorComponent: () => host.rt.getEditorComponent?.(),
+				setEditorComponent: (factory) => host.rt.setEditorComponent?.(factory),
 				addAutocompleteProvider: (factory) => host.rt.addAutocompleteProvider?.(factory),
 			},
 		};

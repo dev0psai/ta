@@ -2,6 +2,15 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.6
+
+- **Extension API: `ctx.ui.setEditorComponent` / `getEditorComponent`** (the last piece of pi 1.10's
+  UI API). An extension can replace the input editor with its own component (vim mode, custom
+  key handling); passing nothing restores the built-in editor. `CustomEditor` can now be imported
+  from `@earendil-works/pi-coding-agent` (ta's compat module), and an action registered with its
+  `onAction()` takes the key before ta's own handler. Checked live: a custom editor uppercased typed
+  text and overrode Ctrl+O.
+
 ## 0.9.5
 
 - **Switch model or thinking level in the middle of a response (like pi):** `/model`, `/thinking`,
