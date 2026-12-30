@@ -69,3 +69,40 @@ test("before_provider_headers: a plugin's header reaches the HTTP request", asyn
 	assert.equal(lastHeaders["x-ta-trace"], "abc123", `headers: ${JSON.stringify(lastHeaders)}`);
 	assert.equal(lastHeaders["x-remove-me"], undefined);
 });
+
+test("provider_stream_event: raw provider chunks reach a plugin, before normalization", async () => {
+	const port = (server.address() as AddressInfo).port;
+	const dir = mkdtempSync(join(tmpdir(), "ta-psе-"));
+	writeFileSync(
+		join(dir, "models.json"),
+		JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "test", compat: { supportsDeveloperRole: false, supportsReasoningEffort: false }, models: [{ id: "small", contextWindow: 100_000, maxTokens: 1000, reasoning: false }] } } }),
+	);
+	const work = mkdtempSync(join(tmpdir(), "ta-pse-work-"));
+	const env = { ...process.env, TA_AGENT_DIR: dir, TA_HINDSIGHT: "0", TA_PLUGINS: "" };
+	const host = new PiExtensionHost({
+		cwd: work,
+		mode: "tui",
+		isIdle: () => true,
+		session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] },
+		ui: { notify: () => {} },
+	} as never);
+	const seen: Array<{ provider: string; api: string; model: string; data: unknown }> = [];
+	Object.assign(globalThis as object, { __streamEvents: seen });
+	const f = join(dir, "sev.mjs");
+	writeFileSync(
+		f,
+		`export default function (pi) {
+			pi.on("provider_stream_event", (e) => {
+				globalThis.__streamEvents.push({ provider: e.provider, api: e.api, model: e.model, data: e.data });
+			});
+		}`,
+	);
+	await host.load([f]);
+	assert.equal(host.loaded.length, 1);
+	const rt = new Runtime({ cwd: work, model: "small", yes: true, env, plugins: host, log: () => {} });
+	assert.equal(await rt.prompt("ping"), "pong");
+	assert.ok(seen.length > 0, "the plugin saw raw provider stream events");
+	assert.equal(seen[0].provider, "litellm");
+	assert.equal(seen[0].model, "small");
+	assert.ok(typeof seen[0].api === "string");
+});

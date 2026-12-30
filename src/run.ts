@@ -555,6 +555,10 @@ export class Runtime {
 				return out;
 			};
 		}
+		if (h.hasHandlers("provider_stream_event"))
+			o.onProviderStreamEvent = async (data: unknown, model: { provider?: string; api?: string; id?: string }) => {
+				await h.emit("provider_stream_event", { data, provider: model.provider, api: model.api, model: model.id });
+			};
 		if (h.hasHandlers("after_provider_response"))
 			o.onResponse = async (r: { status: number; headers: Record<string, string> }) => {
 				await h.emit("after_provider_response", { status: r.status, headers: r.headers });

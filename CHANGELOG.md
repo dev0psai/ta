@@ -2,6 +2,15 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.4
+
+- **Extension API, the last useful pieces of pi 1.10:** `ctx.ui.setHeader` (a component above the
+  transcript) and `ctx.ui.setFooter` (replaces the status footer; gets branch name, extension
+  statuses, provider count), and the `provider_stream_event` event (raw provider chunks before
+  normalization, through pi-ai's `onProviderStreamEvent`).
+- Not in ta: `setEditorComponent` (#27), `context_with_system` and `cache_warming_decision` (see
+  README: ta has no cache warmer and keeps the system prompt off the message list).
+
 ## 0.9.3
 
 - **OSC 7501 reports `app=ta`** (was `app=tim-agent`), so terminal session managers (tsm, herdr,

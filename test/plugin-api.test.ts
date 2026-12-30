@@ -187,3 +187,31 @@ test("plugin API: working indicator, setTheme/getTheme, autocomplete providers",
 	// setWorkingIndicator with frames is passed through as is.
 	await load(h, `export default function (pi) { pi.on("session_start", (_e, ctx) => ctx.ui.setWorkingIndicator({ frames: ["x"] })); }`).catch(() => {});
 });
+
+test("plugin API: setHeader / setFooter pass a factory to the host UI", async () => {
+	const calls: string[] = [];
+	const h = new PiExtensionHost({
+		cwd: "/tmp",
+		mode: "tui",
+		isIdle: () => true,
+		session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] },
+		ui: { notify: () => {} },
+	} as never);
+	Object.assign(h.rt, {
+		setHeader: (f?: unknown) => calls.push(`header:${typeof f}`),
+		setFooter: (f?: unknown) => calls.push(`footer:${typeof f}`),
+	});
+	await load(
+		h,
+		`export default function (pi) {
+			pi.on("session_start", (_e, ctx) => {
+				ctx.ui.setHeader(() => ({ render: () => ["h"], invalidate() {} }));
+				ctx.ui.setFooter(() => ({ render: () => ["f"], invalidate() {} }));
+				ctx.ui.setHeader();
+				ctx.ui.setFooter();
+			});
+		}`,
+	);
+	await h.emit("session_start", { reason: "startup" });
+	assert.deepEqual(calls, ["header:function", "footer:function", "header:undefined", "footer:undefined"]);
+});
