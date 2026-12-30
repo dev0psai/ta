@@ -89,6 +89,9 @@ test("key releases (kitty flag 2) do not fire shortcuts a second time (Ctrl+V pa
 	assert.ok(matchesKey(press, "ctrl+v") && matchesKey(release, "ctrl+v"), "both match the binding");
 	assert.ok(!isKeyRelease(press) && isKeyRelease(release), "only the release is a release");
 	const src = (await import("node:fs")).readFileSync(new URL("../src/tui.ts", import.meta.url), "utf8");
-	const listener = src.slice(src.indexOf("tui.addInputListener((data) => {"));
+	// The global input listener (the one that drops key releases): no binding is checked before it.
+	const at = src.indexOf("isKeyRelease(data)");
+	const start = src.lastIndexOf("tui.addInputListener(", at);
+	const listener = src.slice(start);
 	assert.ok(listener.indexOf("isKeyRelease(data)") < listener.indexOf("isAction(data"), "releases dropped before any binding");
 });
