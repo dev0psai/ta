@@ -2,6 +2,22 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.9
+
+- **Fixed: an update could delete the Homebrew keg a running tab still loaded from.** A tab started
+  through `/opt/homebrew/opt/ta` showed only the opt path in `ps`, so `cleanupKegs` thought the old
+  keg was unused and removed it; the next lazy import in that tab failed with "Cannot find module
+  …/pi-ai/dist/api/openai-completions.js" (0.9.6 bug). Running tabs now record their package dir in
+  `~/.cache/ta/running/<pid>.json` and a keg with a live tab is never removed.
+- **`/bug` is a real report now:** your text plus ta version, node, platform, model/thinking,
+  plugins, the last error and the last messages, with keys, tokens and the home path redacted. ta
+  shows the report and asks before posting; if `gh` is missing (or you say no) it saves
+  `ta-bug-report-<time>.md` in the current folder instead.
+- **ta suggests `/bug` on strange errors:** once per session, when a turn fails with something that
+  is not a known user/environment error (5xx, missing module, TypeError, unknown message), ta adds
+  "if this looks like a ta problem, /bug will attach this error and the last messages". A crash in
+  the CLI prints the same hint with the issues URL.
+
 ## 0.9.8
 
 - **Home provider is configurable:** bare aliases (`main`) belong to one provider, `litellm` by

@@ -87,6 +87,8 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { TsmEvents } from "./tsm-events.ts";
 import { TerminalReporter } from "./terminal.ts";
+import { registerInstance, unregisterInstance } from "./instances.ts";
+import { bugTitle, buildBugReport, isStrangeError, reportFile, transcriptTail } from "./bugreport.ts";
 
 /** Current git branch of a directory ("detached" on a detached HEAD), null outside a repo. */
 function gitBranchOf(cwd: string): string | null {
@@ -383,6 +385,10 @@ export async function runTui(
 	},
 	version: string,
 ): Promise<number> {
+	// This tab runs from this package dir (a keg): record it so an update in another tab does not
+	// delete the files under us (lazy imports would fail). Cleared on exit.
+	registerInstance({ version, dir: installDir() });
+	process.on("exit", () => unregisterInstance());
 	const keyWarnings = loadKeybindings();
 	// Inside tsm: no inline images for now. tsm passes Ghostty's env through, so pi-tui would
 	// detect Kitty graphics and send pictures, and tsm (0.5.13) draws them in the wrong places
@@ -778,7 +784,7 @@ export async function runTui(
 			case "message_end": {
 				if (thinkingLine && !answer) transcript.removeChild(thinkingLine);
 				const m = e.message as { role: string; stopReason?: string; errorMessage?: string };
-				if (m.role === "assistant" && m.stopReason === "error") note(red(`error: ${m.errorMessage ?? "unknown"}`));
+				if (m.role === "assistant" && m.stopReason === "error") showError(m.errorMessage ?? "unknown");
 				if (m.role === "assistant" && m.stopReason === "aborted") note(yellow("aborted"));
 				tui.requestRender();
 				break;
@@ -1258,7 +1264,7 @@ export async function runTui(
 					if (r && !isError) imageBlocks(r.content, typeof args.path === "string" ? args.path : undefined);
 				}
 			}
-			if (m.stopReason === "error") note(red(`error: ${m.errorMessage ?? "unknown"}`));
+			if (m.stopReason === "error") showError(m.errorMessage ?? "unknown");
 			if (m.stopReason === "aborted") note(yellow("aborted"));
 		}
 		// Older turns live before the last compaction (in the file, reachable with /tree).
@@ -1388,6 +1394,18 @@ export async function runTui(
 
 	// ---- input handling -------------------------------------------------------
 	let running = false;
+	/** Last error text shown in this tab (attached to a /bug report) and whether /bug was suggested. */
+	let lastError: string | undefined;
+	let bugHinted = false;
+	const showError = (msg: string) => {
+		lastError = msg;
+		note(red(`error: ${msg}`));
+		// Anything that is not a known user/environment failure may be a ta bug: offer /bug once.
+		if (!bugHinted && isStrangeError(msg)) {
+			bugHinted = true;
+			note(gray("if this looks like a ta problem, /bug will attach this error and the last messages"));
+		}
+	};
 	let lastCtrlC = 0;
 	let lastEsc = 0;
 	let exitResolve!: (code: number) => void;
@@ -1463,7 +1481,7 @@ export async function runTui(
 		try {
 			await rt.prompt(text, images);
 		} catch (e) {
-			note(red(`error: ${(e as Error).message}`));
+			showError((e as Error).message);
 		} finally {
 			running = false;
 			stopLoader();
@@ -1763,15 +1781,50 @@ export async function runTui(
 				return true;
 			}
 			case "bug": {
-				// A public issue: version and platform only (no model, session id or paths), and only
-				// after the user has seen exactly what will be posted.
-				const body = `ta ${version}, node ${process.version}, ${process.platform}/${process.arch}\n\n${rest || "(describe the problem)"}`;
-				if (!(await confirm(`Open a PUBLIC issue on github.com/${REPO} with:\n\n${body}\n\nPost it?`, { no: "No, don't post", yes: "Yes, post it", noted: ["posting", "not posted"] }))) return true;
+				// A report the user can post as a public issue on GitHub (or save to a file): version,
+				// platform, model, plugins, the last error and the tail of the conversation, all
+				// redacted (keys, tokens, the home path). Nothing is sent before the preview is shown
+				// and confirmed.
+				const env = process.env;
+				const report = buildBugReport({
+					version,
+					description: rest,
+					lastError,
+					model: rt.modelId,
+					provider: rt.providerId,
+					thinking: String(rt.agent.state.thinkingLevel ?? "off"),
+					plugins: (rt.plugins?.loaded ?? []).map((f) => String(f).split(/[\\/]/).slice(-2).join("/")),
+					transcript: transcriptTail(rt.agent.state.messages as unknown[]),
+					env,
+				});
+				note(gray("Report (redacted; this is what will be posted):"));
+				note(report);
+				const post = await confirm(`Post this as a PUBLIC issue on github.com/${REPO}?`, {
+					no: "No, save to a file",
+					yes: "Yes, post it",
+					noted: ["posting", "saved"],
+				});
+				const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+				const saveFile = () => {
+					const p = reportFile(opts.cwd, stamp);
+					try {
+						writeFileSync(p, `${report}\n`);
+						note(`${gray("saved:")} ${p}`);
+						note(gray(`attach it to a new issue: https://github.com/${REPO}/issues/new`));
+					} catch (e) {
+						note(red(`could not save the report: ${(e as Error).message}`));
+					}
+				};
+				if (!post) {
+					saveFile();
+					return true;
+				}
 				try {
-					const url = execFileSync("gh", ["issue", "create", "-R", REPO, "-t", rest ? rest.slice(0, 80) : `bug report from ${version}`, "-b", body], { encoding: "utf8", timeout: 30_000 }).trim();
+					const url = execFileSync("gh", ["issue", "create", "-R", REPO, "-t", bugTitle(rest, version), "-b", report], { encoding: "utf8", timeout: 30_000 }).trim();
 					note(`${gray("issue:")} ${url}`);
 				} catch (e) {
-					note(red(`could not open an issue (needs gh): ${(e as Error).message.split("\n")[0]}`));
+					note(red(`could not open an issue (needs gh logged in): ${(e as Error).message.split("\n")[0]}`));
+					saveFile();
 				}
 				return true;
 			}
