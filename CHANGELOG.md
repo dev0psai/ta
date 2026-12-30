@@ -2,6 +2,15 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.20
+
+- **A prompt that starts with a file path is a prompt, not a command.** Dragging a file into the
+  terminal gives `/Users/me/Downloads/photo.jpg what is this?`; ta answered "unknown command
+  /Users/…". A leading path that exists (plain, backslash-escaped as macOS terminals paste it, or
+  quoted) now goes to the model.
+- **Image paths in a prompt are attached as images**, like `@file`: the model cannot open a local
+  image from a path in text.
+
 ## 0.9.19
 
 - **llama.cpp provider works with a single `llama-server`** (not only a `llama serve` router): its
