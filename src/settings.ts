@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CompactionSettings, DEFAULTS } from "./compaction.ts";
 import { agentDir, homeProvider } from "./config.ts";
+import { parseJson } from "./jsonfile.ts";
 
 type Raw = { enabled?: boolean; reserveTokens?: number; keepRecentTokens?: number; modelOverrides?: Record<string, Raw> };
 
@@ -15,7 +16,7 @@ export function compactionSettings(provider: string, modelId: string, env: NodeJ
 	const path = join(agentDir(env), "settings.json");
 	if (existsSync(path)) {
 		try {
-			raw = (JSON.parse(readFileSync(path, "utf8")) as { compaction?: Raw }).compaction ?? {};
+			raw = (parseJson(readFileSync(path, "utf8")) as { compaction?: Raw }).compaction ?? {};
 		} catch {
 			/* unreadable settings: defaults */
 		}
@@ -38,7 +39,7 @@ export function piDefaults(env: NodeJS.ProcessEnv = process.env): { model?: stri
 	const path = join(agentDir(env), "settings.json");
 	if (!existsSync(path)) return {};
 	try {
-		const d = JSON.parse(readFileSync(path, "utf8")) as { defaultProvider?: string; defaultModel?: string; defaultThinkingLevel?: string };
+		const d = parseJson(readFileSync(path, "utf8")) as { defaultProvider?: string; defaultModel?: string; defaultThinkingLevel?: string };
 		// "litellm/x" and bare "x" (with litellm default provider) -> "x"; other providers keep
 		// their "provider/x" form, which the runtime resolves against models.json.
 		let model = d.defaultModel;

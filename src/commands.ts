@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Entry } from "./session.ts";
 import { cacheDir, projectDirs } from "./naming.ts";
+import { parseJson } from "./jsonfile.ts";
 
 // ---- /resume ---------------------------------------------------------------
 
@@ -84,7 +85,7 @@ export function sessionCachePath(env: NodeJS.ProcessEnv = process.env): string {
 
 export function loadSessionCache(file = sessionCachePath()): SessionCache {
 	try {
-		return new Map(Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, CacheEntry>));
+		return new Map(Object.entries(parseJson(readFileSync(file, "utf8")) as Record<string, CacheEntry>));
 	} catch {
 		return new Map();
 	}

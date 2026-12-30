@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { liveInstanceDirs } from "./instances.ts";
 import { latestRelease, REPO } from "./update.ts";
+import { parseJson } from "./jsonfile.ts";
 
 /** Flags that take a value (kept with their value when relaunching). */
 const VALUE_FLAGS = new Set([
@@ -86,7 +87,7 @@ export function kegTap(prefix: string): string | undefined {
 	try {
 		const opt = optDir(prefix);
 		if (!opt) return undefined;
-		const r = JSON.parse(readFileSync(join(opt, "INSTALL_RECEIPT.json"), "utf8")) as { source?: { tap?: string } };
+		const r = parseJson(readFileSync(join(opt, "INSTALL_RECEIPT.json"), "utf8")) as { source?: { tap?: string } };
 		return r.source?.tap;
 	} catch {
 		return undefined;
@@ -365,7 +366,7 @@ export function installsBehind(found: { npm: string[]; brew: string[] }, to: str
 	const behind: string[] = [];
 	const version = (pkgJson: string) => {
 		try {
-			return (JSON.parse(readFileSync(pkgJson, "utf8")) as { version?: string }).version;
+			return (parseJson(readFileSync(pkgJson, "utf8")) as { version?: string }).version;
 		} catch {
 			return undefined;
 		}
@@ -525,7 +526,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 			});
 			// ta / tim-agent belong to the ta formula (the old formula or an npm install may have them).
 			await run(brew, ["link", "--overwrite", BREW_FORMULA], { env: benv });
-			const pkg = JSON.parse(readFileSync(join(kegPackageDir(join(prefix, "opt", BREW_FORMULA)), "package.json"), "utf8")) as { version: string };
+			const pkg = parseJson(readFileSync(join(kegPackageDir(join(prefix, "opt", BREW_FORMULA)), "package.json"), "utf8")) as { version: string };
 			if (pkg.version !== to) throw new Error(`brew installed ${pkg.version} (the tap may not have ${to} yet)`);
 			result.installed.push(`${prefix} (brew)`);
 			const gone = cleanupKegs(prefix, undefined, o.exiting ? process.pid : undefined);
@@ -575,7 +576,7 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 				}
 				const installedDir = packageDir(prefix, process.platform, newName);
 				await pinDependencies(npm, installedDir);
-				const pkg = JSON.parse(readFileSync(join(installedDir, "package.json"), "utf8")) as { version: string };
+				const pkg = parseJson(readFileSync(join(installedDir, "package.json"), "utf8")) as { version: string };
 				if (pkg.version !== to) throw new Error(`installed version is ${pkg.version}`);
 				result.installed.push(prefix);
 				const gone = retireOldPackage(prefix, newName, { ignorePid: o.exiting ? process.pid : undefined });

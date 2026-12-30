@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { isAbsolute, join, resolve } from "node:path";
 import { pluginSpecs, savePluginSpecs } from "./pi-ext.ts";
 import { configDir } from "./user-settings.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export function packagesDir(env: NodeJS.ProcessEnv = process.env): string {
 	return join(configDir(env), "packages");
@@ -76,7 +77,7 @@ function recordSource(source: string, env: NodeJS.ProcessEnv): void {
 
 export function listSources(env: NodeJS.ProcessEnv = process.env): string[] {
 	try {
-		return JSON.parse(readFileSync(join(packagesDir(env), "sources.json"), "utf8")) as string[];
+		return parseJson(readFileSync(join(packagesDir(env), "sources.json"), "utf8")) as string[];
 	} catch {
 		return [];
 	}
@@ -96,7 +97,7 @@ export function packageRoot(name: string, env: NodeJS.ProcessEnv = process.env):
 export function packageExtensions(root: string): string[] {
 	let pkg: { pi?: { extensions?: string[] }; main?: string } = {};
 	try {
-		pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+		pkg = parseJson(readFileSync(join(root, "package.json"), "utf8"));
 	} catch {}
 	if (pkg.pi?.extensions?.length) return pkg.pi.extensions.map((e) => join(root, e));
 	const ext = join(root, "extensions");
@@ -107,7 +108,7 @@ export function packageExtensions(root: string): string[] {
 /** Skill dirs of a package (package.json "pi.skills", else skills/). */
 export function packageSkillDirs(root: string): string[] {
 	try {
-		const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { pi?: { skills?: string[] } };
+		const pkg = parseJson(readFileSync(join(root, "package.json"), "utf8")) as { pi?: { skills?: string[] } };
 		if (pkg.pi?.skills?.length) return pkg.pi.skills.map((s) => join(root, s));
 	} catch {}
 	return existsSync(join(root, "skills")) ? [join(root, "skills")] : [];

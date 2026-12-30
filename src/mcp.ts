@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { accessToken, type OAuthConfig } from "./mcp-oauth.ts";
 import { projectDirs } from "./naming.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export interface McpServerSpec {
 	name: string;
@@ -70,7 +71,7 @@ export function loadMcpConfig(agentDir: string, cwd: string, trusted: boolean): 
 		if (!existsSync(f)) continue;
 		let j: { mcpServers?: Record<string, Partial<McpServerSpec> & { type?: string }> };
 		try {
-			j = JSON.parse(readFileSync(f, "utf8"));
+			j = parseJson(readFileSync(f, "utf8"));
 		} catch {
 			continue;
 		}

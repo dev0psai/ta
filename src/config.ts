@@ -14,6 +14,7 @@ import { savedApiKey } from "./user-settings.ts";
 import { dataDir } from "./naming.ts";
 import { DEFAULT_HOME_PROVIDER, homeProvider, setHomeProvider } from "./home.ts";
 import { loadUserSettings } from "./user-settings.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export interface ModelSpec {
 	id: string;
@@ -48,7 +49,7 @@ export interface Catalog {
 
 /** Every usable provider in models.json; litellm (home) is required. */
 export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = process.env): Catalog {
-	const raw = JSON.parse(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
+	const raw = parseJson(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
 	const providers: Record<string, ProviderSpec> = {};
 	const skipped: Catalog["skipped"] = [];
 	for (const [id, p] of Object.entries(raw.providers ?? {})) {
@@ -146,7 +147,7 @@ export function agentDir(env: NodeJS.ProcessEnv = process.env): string {
 export function piSettings(env: NodeJS.ProcessEnv = process.env): Record<string, any> {
 	const read = (f: string) => {
 		try {
-			return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as Record<string, any>) : {};
+			return existsSync(f) ? (parseJson(readFileSync(f, "utf8")) as Record<string, any>) : {};
 		} catch {
 			return {};
 		}
@@ -183,7 +184,7 @@ export function modelsPath(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function loadProvider(path = modelsPath(), providerId = homeProvider()): ProviderSpec {
-	const raw = JSON.parse(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
+	const raw = parseJson(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
 	const p = raw.providers?.[providerId];
 	if (!p) throw new Error(`provider "${providerId}" not found in ${path}`);
 	if (!p.baseUrl) throw new Error(`provider "${providerId}" has no baseUrl`);

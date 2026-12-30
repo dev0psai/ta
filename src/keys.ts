@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getKeybindings, matchesKey, TUI_KEYBINDINGS, KeybindingsManager, setKeybindings } from "@earendil-works/pi-tui";
 import { agentDir } from "./config.ts";
+import { parseJson } from "./jsonfile.ts";
 
 const win = process.platform === "win32";
 const mac = process.platform === "darwin";
@@ -60,7 +61,7 @@ export function loadKeybindings(env: NodeJS.ProcessEnv = process.env): string[] 
 	const file = keybindingsPath(env);
 	if (existsSync(file)) {
 		try {
-			user = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+			user = parseJson(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
 		} catch (e) {
 			warnings.push(`${file}: ${(e as Error).message}`);
 		}

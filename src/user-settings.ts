@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataDir, defaultConfigDir } from "./naming.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export interface UserSettings {
 	/** Provider whose models are shown and typed without a prefix ("main"); default "litellm". */
@@ -44,7 +45,7 @@ export function settingsPath(env: NodeJS.ProcessEnv = process.env): string {
 
 export function loadUserSettings(env: NodeJS.ProcessEnv = process.env): UserSettings {
 	try {
-		return JSON.parse(readFileSync(settingsPath(env), "utf8")) as UserSettings;
+		return parseJson(readFileSync(settingsPath(env), "utf8")) as UserSettings;
 	} catch {
 		return {};
 	}
@@ -78,7 +79,7 @@ export function authPath(env: NodeJS.ProcessEnv = process.env): string {
 /** API key saved by /login, if any. */
 export function savedApiKey(env: NodeJS.ProcessEnv = process.env): string | undefined {
 	try {
-		const k = (JSON.parse(readFileSync(authPath(env), "utf8")) as { litellm?: { apiKey?: string } }).litellm?.apiKey;
+		const k = (parseJson(readFileSync(authPath(env), "utf8")) as { litellm?: { apiKey?: string } }).litellm?.apiKey;
 		return k || undefined;
 	} catch {
 		return undefined;
@@ -110,7 +111,7 @@ export function isTrusted(cwd: string, env: NodeJS.ProcessEnv = process.env): bo
 	// Trust decisions in the data folder (trust.json: { "<folder>": true|false }).
 	try {
 		const dir = dataDir(env);
-		const t = JSON.parse(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>;
+		const t = parseJson(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>;
 		if (typeof t[cwd] === "boolean") return t[cwd] === true;
 	} catch {
 		/* no trust.json */
@@ -123,7 +124,7 @@ export function isTrusted(cwd: string, env: NodeJS.ProcessEnv = process.env): bo
 export function defaultProjectTrust(env: NodeJS.ProcessEnv = process.env): "ask" | "always" | "never" {
 	try {
 		const dir = dataDir(env);
-		const v = (JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as { defaultProjectTrust?: string }).defaultProjectTrust;
+		const v = (parseJson(readFileSync(join(dir, "settings.json"), "utf8")) as { defaultProjectTrust?: string }).defaultProjectTrust;
 		return v === "always" || v === "never" ? v : "ask";
 	} catch {
 		return "ask";
@@ -136,7 +137,7 @@ export function trustDecided(cwd: string, env: NodeJS.ProcessEnv = process.env):
 	if ((loadUserSettings(env).trustedProjects ?? []).includes(cwd)) return true;
 	try {
 		const dir = dataDir(env);
-		return typeof (JSON.parse(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>)[cwd] === "boolean";
+		return typeof (parseJson(readFileSync(join(dir, "trust.json"), "utf8")) as Record<string, unknown>)[cwd] === "boolean";
 	} catch {
 		return false;
 	}

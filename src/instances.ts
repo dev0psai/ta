@@ -5,6 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseJson } from "./jsonfile.ts";
 
 export interface Instance {
 	pid: number;
@@ -64,7 +65,7 @@ export function liveInstanceDirs(env: NodeJS.ProcessEnv = process.env): string[]
 		if (!n.endsWith(".json")) continue;
 		const p = join(dirFor(env), n);
 		try {
-			const inst = JSON.parse(readFileSync(p, "utf8")) as Instance;
+			const inst = parseJson(readFileSync(p, "utf8")) as Instance;
 			if (alive(Number(inst.pid))) {
 				if (typeof inst.dir === "string" && inst.dir) out.push(inst.dir);
 			} else unlinkSync(p);

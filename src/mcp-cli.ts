@@ -8,6 +8,7 @@ import { loadMcpConfig, McpHub } from "./mcp.ts";
 import { login as oauthLogin, logout as oauthLogout } from "./mcp-oauth.ts";
 import { isTrusted, loadUserSettings } from "./user-settings.ts";
 import { projectDir } from "./naming.ts";
+import { parseJson } from "./jsonfile.ts";
 
 const USAGE = `usage:
   ta mcp add <server> [-l] [--env K=V] [--cwd DIR] [--exposure MODE] [--description TEXT] -- <command> [args...]
@@ -24,7 +25,7 @@ function file(local: boolean, env: NodeJS.ProcessEnv): string {
 
 function readJson(f: string): { mcpServers?: Record<string, Record<string, unknown>>; [k: string]: unknown } {
 	if (!existsSync(f)) return { $schema: "https://pi.dev/schemas/mcp.schema.json", mcpServers: {} };
-	return JSON.parse(readFileSync(f, "utf8"));
+	return parseJson(readFileSync(f, "utf8"));
 }
 
 function writeJson(f: string, j: unknown): void {

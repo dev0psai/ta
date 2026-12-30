@@ -15,6 +15,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { createServer, type Server } from "node:http";
 import { dirname, join } from "node:path";
 import { configDir } from "./user-settings.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export interface OAuthConfig {
 	clientId?: string;
@@ -40,7 +41,7 @@ export function authFile(env: NodeJS.ProcessEnv = process.env): string {
 
 function loadAll(env: NodeJS.ProcessEnv): Record<string, Stored> {
 	try {
-		return JSON.parse(readFileSync(authFile(env), "utf8"));
+		return parseJson(readFileSync(authFile(env), "utf8"));
 	} catch {
 		return {};
 	}

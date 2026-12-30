@@ -36,6 +36,7 @@ import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { getTheme, listThemes, themeByName, Theme } from "./theme.ts";
 import { configDir } from "./user-settings.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
 
@@ -823,7 +824,7 @@ export function pluginSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
 	const p = pluginConfigPath(env);
 	if (existsSync(p)) {
 		try {
-			const d = JSON.parse(readFileSync(p, "utf8")) as { plugins?: string[] };
+			const d = parseJson(readFileSync(p, "utf8")) as { plugins?: string[] };
 			if (Array.isArray(d.plugins)) return d.plugins;
 		} catch {}
 	}
@@ -837,7 +838,7 @@ export function resolvePlugin(spec: string, agentDir: string): string[] {
 		const dir = join(agentDir, "npm", "node_modules", name);
 		const pkgFile = join(dir, "package.json");
 		if (!existsSync(pkgFile)) return [];
-		const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as { pi?: { extensions?: string[] }; main?: string };
+		const pkg = parseJson(readFileSync(pkgFile, "utf8")) as { pi?: { extensions?: string[] }; main?: string };
 		const entries = pkg.pi?.extensions ?? [pkg.main ?? "index.js"];
 		return entries.map((e) => join(dir, e));
 	}
@@ -861,7 +862,7 @@ export function savePluginSpecs(specs: string[], env: NodeJS.ProcessEnv = proces
 	const p = pluginConfigPath(env);
 	let d: Record<string, unknown> = {};
 	try {
-		d = JSON.parse(readFileSync(p, "utf8"));
+		d = parseJson(readFileSync(p, "utf8"));
 	} catch {}
 	d.plugins = specs;
 	mkdirSync(dirname(p), { recursive: true });
@@ -878,7 +879,7 @@ export function availablePlugins(agentDir: string): string[] {
 	if (existsSync(pkgs))
 		for (const n of readdirSync(pkgs)) {
 			try {
-				const pkg = JSON.parse(readFileSync(join(pkgs, n, "package.json"), "utf8")) as { pi?: unknown };
+				const pkg = parseJson(readFileSync(join(pkgs, n, "package.json"), "utf8")) as { pi?: unknown };
 				if (pkg.pi) out.push(`npm:${n}`);
 			} catch {}
 		}
@@ -908,7 +909,7 @@ export function pluginSkillDirs(agentDir: string, env: NodeJS.ProcessEnv = proce
 		}
 		const dir = join(agentDir, "npm", "node_modules", s.slice(4).replace(/@[^@/]+$/, ""));
 		try {
-			const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { pi?: { skills?: string[] } };
+			const pkg = parseJson(readFileSync(join(dir, "package.json"), "utf8")) as { pi?: { skills?: string[] } };
 			for (const k of pkg.pi?.skills ?? []) out.push(join(dir, k));
 		} catch {}
 	}
