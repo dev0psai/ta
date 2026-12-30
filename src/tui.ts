@@ -69,7 +69,7 @@ import { Runtime, type RunOptions } from "./run.ts";
 import { mermaidMode, renderMermaid } from "./mermaid.ts";
 import { getTheme, themeByName } from "./theme.ts";
 import { checkUpdate, compareVersions, latestRelease, REPO, runningPackage, watchUpdates } from "./update.ts";
-import { expandAttachments, imageBlock, type ImageBlock } from "./attach.ts";
+import { expandAttachments, leadingPath, imageBlock, type ImageBlock } from "./attach.ts";
 import { ensurePngTranscoder } from "./imgconv.ts";
 import { getKeybindings as getTuiKeybindings, getNativeClipboard, isKeyRelease, setCapabilityOverrides, type EditorComponent } from "@earendil-works/pi-tui";
 import { spawn, spawnSync } from "node:child_process";
@@ -2325,7 +2325,7 @@ export async function runTui(
 		}
 		if (!text) return;
 		// First run: nothing to talk to yet. Slash commands still work (/login, /model, /bug, ...).
-		if (rt.unconfigured && !text.startsWith("/")) {
+		if (rt.unconfigured && (!text.startsWith("/") || leadingPath(text, opts.cwd))) {
 			// Nothing to send to yet: explain instead of queueing the message (the editor is cleared,
 			// so a "/model" typed next is a command, not part of this text).
 			note(yellow(`no model configured yet: /login to sign in, or add a provider to models.json (README, First run)`));
@@ -2333,7 +2333,8 @@ export async function runTui(
 		}
 		editor.addToHistory?.(text);
 		editor.setText("");
-		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:")) {
+		// A prompt that starts with a path (a file dragged into the terminal) is a prompt, not a command.
+		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:") && !leadingPath(text, opts.cwd)) {
 			// Commands that only read state or switch model/thinking work while a response streams
 			// (like pi): the switch reaches the next request of the same run.
 			if (running && !/^\/(context|session|name|version|hotkeys|copy|changelog|mcp|litellm|model|thinking|scoped-models)\b/.test(text)) {
