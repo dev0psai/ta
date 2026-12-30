@@ -2,6 +2,10 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.16
+
+- Same as 0.9.15 (its release stopped on a Windows-only test path bug; the code is unchanged).
+
 ## 0.9.15
 
 - **`ta auth login <provider> --key-stdin`:** sign in from a pipe, e.g.
