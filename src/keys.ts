@@ -84,6 +84,12 @@ export function loadKeybindings(env: NodeJS.ProcessEnv = process.env): string[] 
 	return warnings;
 }
 
+/** Keys bound to an action (user's or defaults), e.g. ["ctrl+p"]. */
+export function keysFor(action: string): string[] {
+	if (!Object.keys(app).length) loadKeybindings();
+	return app[action] ?? [];
+}
+
 /** Does this input match the action's keys (user's or default)? */
 export function isAction(data: string, action: AppAction): boolean {
 	if (!Object.keys(app).length) loadKeybindings();

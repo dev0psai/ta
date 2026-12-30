@@ -215,3 +215,44 @@ test("plugin API: setHeader / setFooter pass a factory to the host UI", async ()
 	await h.emit("session_start", { reason: "startup" });
 	assert.deepEqual(calls, ["header:function", "footer:function", "header:undefined", "footer:undefined"]);
 });
+
+test("plugin API: setEditorComponent / getEditorComponent, and CustomEditor from pi-coding-agent", async () => {
+	const calls: string[] = [];
+	const h = new PiExtensionHost({
+		cwd: "/tmp",
+		mode: "tui",
+		isIdle: () => true,
+		session: { getSessionId: () => "s", getSessionFile: () => undefined, getEntries: () => [] },
+		ui: { notify: () => {} },
+	} as never);
+	let factory: unknown;
+	Object.assign(h.rt, {
+		setEditorComponent: (f?: unknown) => {
+			factory = f;
+			calls.push(`set:${typeof f}`);
+		},
+		getEditorComponent: () => factory,
+	});
+	await load(
+		h,
+		`import { CustomEditor } from "@earendil-works/pi-coding-agent";
+		export default function (pi) {
+			pi.on("session_start", (_e, ctx) => {
+				const f = (tui, theme, keybindings) => {
+					const ed = new CustomEditor(tui, theme, keybindings);
+					ed.onAction("app.model.cycleForward", () => {});
+					return ed;
+				};
+				ctx.ui.setEditorComponent(f);
+				globalThis.__sameFactory = ctx.ui.getEditorComponent() === f;
+				globalThis.__isEditor = typeof CustomEditor === "function";
+				ctx.ui.setEditorComponent();
+			});
+		}`,
+	);
+	await h.emit("session_start", { reason: "startup" });
+	assert.deepEqual(calls, ["set:function", "set:undefined"]);
+	assert.equal((globalThis as { __sameFactory?: boolean }).__sameFactory, true);
+	assert.equal((globalThis as { __isEditor?: boolean }).__isEditor, true, "CustomEditor imported as a value");
+	assert.equal(factory, undefined);
+});

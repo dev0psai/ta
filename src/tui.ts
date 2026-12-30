@@ -71,14 +71,14 @@ import { getTheme, themeByName } from "./theme.ts";
 import { checkUpdate, compareVersions, latestRelease, REPO, runningPackage, watchUpdates } from "./update.ts";
 import { expandAttachments, imageBlock, type ImageBlock } from "./attach.ts";
 import { ensurePngTranscoder } from "./imgconv.ts";
-import { getNativeClipboard, isKeyRelease, setCapabilityOverrides } from "@earendil-works/pi-tui";
+import { getKeybindings as getTuiKeybindings, getNativeClipboard, isKeyRelease, setCapabilityOverrides, type EditorComponent } from "@earendil-works/pi-tui";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ago, changelog, copyToClipboard, exportSession, hotkeysText, listSessions, sessionLabel, treeRows } from "./commands.ts";
 import { cwdDirName, SessionStore, unlockSession } from "./session.ts";
 import { brewOf, cleanupKegs, currentPackageDir, relaunchArgs, retireOldFormula, selfUpdate } from "./selfupdate.ts";
-import { isAction, keybindingsPath, keyText, loadKeybindings } from "./keys.ts";
+import { isAction, keybindingsPath, keysFor, keyText, loadKeybindings } from "./keys.ts";
 import { login as mcpLogin, logout as mcpLogout } from "./mcp-oauth.ts";
 import { defaultProjectTrust, isTrusted, trustDecided, loadUserSettings, removeApiKey, saveApiKey, saveUserSettings, settingsPath, setTrusted } from "./user-settings.ts";
 import { execFileSync } from "node:child_process";
@@ -444,7 +444,12 @@ export async function runTui(
 	if (typeof codeIndent === "string") mdTheme.codeBlockIndent = codeIndent;
 	const transcript = new Container();
 	const status = new Container(); // spinner lives here while working
-	const editor = new Editor(tui, editorTheme, { paddingX: clampInt(ps.editorPaddingX, 0, 3, 1), autocompleteMaxVisible: clampInt(ps.autocompleteMaxVisible, 3, 20, 5) });
+	const defaultEditor = new Editor(tui, editorTheme, { paddingX: clampInt(ps.editorPaddingX, 0, 3, 1), autocompleteMaxVisible: clampInt(ps.autocompleteMaxVisible, 3, 20, 5) });
+	// ctx.ui.setEditorComponent swaps the input editor for a plugin's component; the slot stays in
+	// the layout (both the plain child list and the fullscreen dock).
+	const editorSlot = new Container();
+	let editor: EditorComponent = defaultEditor;
+	editorSlot.addChild(editor);
 	// The editor border colour follows the thinking level (thinkingOff … thinkingMax).
 	const thinkingBorder = () => {
 		const lvl = String(rt.agent.state.thinkingLevel ?? "off");
@@ -482,7 +487,7 @@ export async function runTui(
 	transcript.children.unshift(headerSlot);
 	tui.addChild(transcript);
 	tui.addChild(status);
-	tui.addChild(editor);
+	tui.addChild(editorSlot);
 	tui.addChild(widgetBox);
 	tui.addChild(footerSlot);
 	// Fullscreen: the transcript scrolls in a view, the editor dock stays fixed below (chat viewport).
@@ -491,7 +496,7 @@ export async function runTui(
 		const view = new ScrollView(transcript, { follow: "end", primary: true, overscroll: "chain", scrollbar, scrollbarTrackStyle: (t) => th.fg("borderMuted", t), scrollbarThumbStyle: (t) => th.fg("muted", t) });
 		const dock = new VStack([
 			{ component: status, shrink: 1, minSize: 0 },
-			{ component: editor, shrink: 1, minSize: 3 },
+			{ component: editorSlot, shrink: 1, minSize: 3 },
 			{ component: widgetBox, shrink: 1, minSize: 0 },
 			{ component: footerSlot, shrink: 1, minSize: 0 },
 		]);
@@ -1029,6 +1034,34 @@ export async function runTui(
 				}
 				tui.requestRender(true);
 			},
+			getEditorComponent: () => editorFactory,
+			setEditorComponent: (factory?: unknown) => {
+				const prev = editor;
+				const f = typeof factory === "function" ? (factory as (...a: unknown[]) => unknown) : undefined;
+				editorFactory = f;
+				let next: EditorComponent = defaultEditor;
+				if (f) {
+					try {
+						const comp = f(tui, editorTheme, keybindingsForEditor) as EditorComponent | undefined;
+						if (comp && typeof comp.handleInput === "function" && typeof comp.render === "function" && typeof comp.getText === "function") next = comp;
+						else note(red("setEditorComponent: the factory must return a component with render, handleInput and getText"));
+					} catch (e) {
+						note(red(`setEditorComponent: ${(e as Error).message}`));
+					}
+				}
+				if (next === prev) return;
+				editorSlot.removeChild(prev);
+				try {
+					(prev as { dispose?: () => void }).dispose?.();
+				} catch {}
+				editor = next;
+				editorSlot.addChild(editor);
+				editor.onSubmit = (t?: string) => void submit(t ?? editor.getText(), false);
+				tui.setFocus(editor);
+				thinkingBorder();
+				setupCompletion();
+				tui.requestRender(true);
+			},
 			setFooter: (factory?: unknown) => {
 				const prev = footerSlot.children.find((c) => c !== footer);
 				if (prev) {
@@ -1132,7 +1165,7 @@ export async function runTui(
 				if (next) cur = next;
 			} catch {}
 		}
-		editor.setAutocompleteProvider(cur as never);
+		editor.setAutocompleteProvider?.(cur as never);
 	};
 
 	// Show the tail of a resumed conversation.
@@ -2046,6 +2079,16 @@ export async function runTui(
 		return false;
 	};
 
+	/** ctx.ui.setEditorComponent factory currently installed (getEditorComponent). */
+	let editorFactory: ((...a: unknown[]) => unknown) | undefined;
+	/** Keybindings view given to a custom editor factory: app.* from ta's keys, tui.* from pi-tui's. */
+	const keybindingsForEditor = {
+		matches: (data: string, action: string) => (action.startsWith("app.") ? isAction(data, action as never) : getTuiKeybindings().matches(data, action as never)),
+		getKeys: (action: string) => (action.startsWith("app.") ? keysFor(action) : getTuiKeybindings().getKeys(action as never)),
+		getDefinition: (action: string) => ({ keys: action.startsWith("app.") ? keysFor(action) : [] }),
+		getConflicts: () => [],
+	};
+
 	/** Filterable picker: type to filter (substring), Enter picks, Esc cancels. */
 	const picker = (
 		title: string,
@@ -2179,7 +2222,7 @@ export async function runTui(
 			return;
 		}
 		if (!text) return;
-		editor.addToHistory(text);
+		editor.addToHistory?.(text);
 		editor.setText("");
 		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:")) {
 			// Commands that only read state or switch model/thinking work while a response streams
@@ -2292,6 +2335,21 @@ export async function runTui(
 				if (r?.consume) return { consume: true };
 			} catch {}
 		}
+		// A custom editor (setEditorComponent) that registered an action with onAction() gets it
+		// before ta's own handlers (pi's CustomEditor semantics).
+		const acts = (editor as { actionHandlers?: Map<string, () => void> }).actionHandlers;
+		if (acts?.size) {
+			for (const [action, handler] of acts) {
+				if (isAction(data, action as never)) {
+					try {
+						handler();
+					} catch (e) {
+						note(red(`${action}: ${(e as Error).message}`));
+					}
+					return { consume: true };
+				}
+			}
+		}
 		for (const [key, sc] of rt.plugins?.shortcuts ?? []) {
 			if (matchesKey(data, key as never)) {
 				void Promise.resolve(sc.handler(rt.plugins!.context)).catch((e) => note(red(`shortcut ${key}: ${(e as Error).message}`)));
@@ -2299,7 +2357,7 @@ export async function runTui(
 			}
 		}
 		if (isAction(data, "app.message.followUp")) {
-			void submit(editor.getExpandedText(), true);
+			void submit(editor.getExpandedText?.() ?? editor.getText(), true);
 			return { consume: true };
 		}
 		if (isAction(data, "app.interrupt") && pendingInput) {
@@ -2373,7 +2431,8 @@ export async function runTui(
 				} else {
 					const t = clip ? await clip.getText().catch(() => undefined) : undefined;
 					if (t) {
-						editor.insertTextAtCursor(t);
+						if (editor.insertTextAtCursor) editor.insertTextAtCursor(t);
+						else editor.setText(editor.getText() + t);
 						tui.requestRender();
 					} else note(gray("clipboard has no image"));
 				}
