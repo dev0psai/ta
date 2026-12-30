@@ -2,6 +2,12 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.3
+
+- **OSC 7501 reports `app=ta`** (was `app=tim-agent`), so terminal session managers (tsm, herdr,
+  Rex) show a pane as ta. tsm accepts both names. MCP servers see the client name `ta`.
+  Pointed out by p249.
+
 ## 0.9.2
 
 - **Extension API, the rest of pi 1.10's UI hooks:** `ctx.ui.setWorkingIndicator` (spinner frames,

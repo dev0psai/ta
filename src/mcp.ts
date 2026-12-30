@@ -365,7 +365,7 @@ export class McpHub {
 		this.onChange?.();
 		try {
 			await c.start();
-			await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: { roots: {} }, clientInfo: { name: "tim-agent", version: "1" } });
+			await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: { roots: {} }, clientInfo: { name: "ta", version: "1" } });
 			c.notify("notifications/initialized");
 			const tools: McpToolDef[] = [];
 			let cursor: string | undefined;

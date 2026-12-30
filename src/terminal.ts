@@ -19,7 +19,7 @@ const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
 /** Value charset of OSC 7501 is [A-Za-z0-9_.,+/=-]; messages are base64. */
 export function statusSequence(state: Status, opts: { kind?: string; msg?: string; app?: string } = {}): string {
-	const pairs = [`state=${state}`, `app=${opts.app ?? "tim-agent"}`];
+	const pairs = [`state=${state}`, `app=${opts.app ?? "ta"}`];
 	if (opts.kind) pairs.push(`kind=${opts.kind}`);
 	if (opts.msg) pairs.push(`msg=${b64(opts.msg.split("\n")[0].slice(0, 200))}`);
 	return `${ESC}]7501;${pairs.join(":")}${ST}`;

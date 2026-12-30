@@ -89,6 +89,10 @@ test("OSC 7577 argv is base64 per element, mac last", () => {
 	assert.equal(mac, createHash("sha256").update(`${pre}:t`).digest("hex"));
 });
 
+test("OSC 7501 reports app=ta (tsm/herdr show the pane as ta)", () => {
+	assert.match(statusSequence("working"), /^\x1b\]7501;state=working:app=ta\x1b\\$/);
+});
+
 test("OSC 7501 values stay in the allowed charset", () => {
 	const seq = statusSequence("blocked", { kind: "permission", msg: "Allow: rm -rf /?\nsecond line" });
 	const body = seq.slice("\x1b]7501;".length, -2);
