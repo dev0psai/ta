@@ -165,7 +165,7 @@ test("ta auth login <provider> --key-stdin signs in from a pipe (no TTY, key nev
 	const root = mkdtempSync(join(tmpdir(), "ta-keystdin-"));
 	const agent = join(root, "agent");
 	mkdirSync(agent, { recursive: true });
-	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+	const cli = (await import("node:url")).fileURLToPath(new URL("../src/cli.ts", import.meta.url)); // not .pathname: "/D:/…" on Windows
 	const out = execFileSync(process.execPath, [cli, "auth", "login", "google", "--key-stdin"], {
 		input: "test-key-value-123\n",
 		env: { ...process.env, TA_AGENT_DIR: agent, TA_CONFIG_DIR: join(root, "cfg") },
