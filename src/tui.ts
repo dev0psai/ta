@@ -139,7 +139,8 @@ const mdTheme: MarkdownTheme = {
 	underline: th.underline,
 };
 
-const COMMANDS = [
+/** Slash commands built into the TUI (autocomplete + dispatch). Exported for the surface test. */
+export const COMMANDS = [
 	{ name: "model", description: "switch model (no argument: picker)", argumentHint: "[alias]" },
 	{ name: "thinking", description: "set thinking level", argumentHint: "off|low|medium|high|max" },
 	{ name: "compact", description: "summarize older context now", argumentHint: "[focus]" },

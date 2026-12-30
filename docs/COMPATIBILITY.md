@@ -1,0 +1,41 @@
+# Compatibility and stability
+
+ta is pre-1.0. This page says what the project tries not to break, and how a change to it is
+announced.
+
+## Treated as public API
+
+A change here is a breaking change: it is avoided, or it comes with an old name/path kept working
+for at least one minor release and a note in [CHANGELOG.md](../CHANGELOG.md).
+
+| Surface | What is promised |
+|---|---|
+| **Command line** | `ta` and the flags in `ta --help` (`-p/--print`, `--session`, `-c`, `-r`, `--model`, `--provider`, `--thinking`, `--tools`, `--agent-dir`, `--list-models`, `--export`, `--no-session`, …), their meanings and exit codes. |
+| **Slash commands** | The commands listed by `/` in the TUI (`/model`, `/thinking`, `/compact`, `/context`, `/plugins`, `/update`, `/reload`, `/resume`, `/tree`, `/fork`, …). |
+| **Environment** | `TA_*` variables (`TA_MODEL`, `TA_THEME`, `TA_AGENT_DIR`, `TA_CONFIG_DIR`, `TA_PLUGINS`, `TA_HINDSIGHT`, `TA_CONFIRM`, …). Old names (`TIM_AGENT_*`, `PI_*` where they existed) are read as `TA_*` when the new name is unset (see `src/naming.ts`). |
+| **Data folder** | `models.json`, `settings.json`, `auth.json`, `plugins.json`, `mcp.json`, `keybindings.json`, `themes/`, `skills/`, `prompts/`, `extensions/`, `sessions/`. Default: `~/.pi/agent` if it exists, else `~/.config/ta/agent`. |
+| **Session files** | The v3 JSONL format (`src/session.ts`): header `{"type":"session","version":3,…}` and the entry types ta writes. Files written by pi and older ta stay readable. |
+| **Extensions** | The extension API: events, `registerTool`, `registerCommand`, `registerShortcut`, `ctx.ui` methods, `pi.sendUserMessage`, `setModel`, `setThinkingLevel`, packages (`ta install`), and the `@earendil-works/pi-coding-agent` / `@mariozechner/*` import names extensions use. |
+| **Distribution** | Release assets `ta-X.Y.Z.tgz`, `ta-X.Y.Z.tgz.sha256`, `ta-X.Y.Z-setup.exe`; the Homebrew formula `ta` in `dev0psai/homebrew-ta`; the npm package name `ta`; the winget id `DevOpsAI.ta`. |
+| **Update path** | `ta update` / `/update` from the previous release to the new one, including from the older `tim-agent` package and formula (see [MIGRATION.md](MIGRATION.md)). |
+
+## Internal (may change without notice)
+
+`dist/` layout, module names and private exports, the text of log/progress output, the look of the
+TUI, the shape of `~/.cache/ta`, plugin-loading internals, `packaging/`, scripts under `scripts/`.
+
+## Deprecating something
+
+1. The new name/flag lands, the old one keeps working (a note in CHANGELOG says it is deprecated).
+2. The old one is removed in a later minor release (or 1.0 if it was already old), with the removal
+   in CHANGELOG.
+
+The rename from `tim-agent` (0.8.75–0.9.0) is the example: the new names landed first, the old ones
+kept working, and their removal was its own release (0.9.0).
+
+## Tests that guard this
+
+`test/surface.test.ts` pins the public surface described above: package name and bin, the flags in
+`--help`, the built-in slash commands, the `ctx.ui` extension methods, session format version and
+the environment compatibility map. A pull request that changes one of those fails that test on
+purpose, so the change is a decision rather than an accident.

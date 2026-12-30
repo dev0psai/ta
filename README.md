@@ -59,6 +59,39 @@ ta                                            # start (full-screen UI)
 
 Releases and their notes: https://github.com/dev0psai/ta/releases
 
+## Compared with pi
+
+ta keeps pi's terminal-agent model, so sessions, extensions and scripts move between the two. What
+lines up and what ta skips:
+
+| | pi 1.10 | ta |
+|---|---|---|
+| CLI flags (`--print`, `--session`, `--provider`, `--thinking`, `--tools`, `--export`, `--list-models`, …) | — | same set |
+| Slash commands (`/model`, `/thinking`, `/compact`, `/tree`, `/fork`, `/plugins`, …) | — | same set |
+| Session files (v3 JSONL), `models.json`, `settings.json`, `mcp.json`, `auth.json` | shared format | shared format |
+| Extension packages (`install`, `remove`, `list`; extensions, skills, prompts, themes) | `pi install …` | `ta install …` |
+| Extension API (events, tools, commands, shortcuts, `ctx.ui`, custom editors, provider hooks) | — | everything except `context_with_system` and `cache_warming_decision` (nothing to fire on in ta) |
+| Themes, MCP servers, codemode (QuickJS sandbox), images | yes | yes |
+| Self-update (`update` / `/update`) | `pi update` (package it was installed with) | `ta update` drives Homebrew / npm / the Windows installer itself and reopens the tab |
+| Compaction (`compaction`, `reserveTokens`, `keepRecentTokens` in settings) | same settings | same settings |
+| Risk gate for destructive commands | extension examples (`ctx.ui.confirm`) | built in, opt-in (`TA_CONFIRM=1`), no prompts by default |
+
+### What ta deliberately does differently
+
+- **Smaller requests.** Four core tools, a short system prompt (a few KB on the first request), so
+  cheap lanes stay cheap and long sessions compact later.
+- **Loop guard.** A repeated identical tool call or output that adds nothing new is blocked (and
+  after one warning the run stops) instead of filling the context window.
+- **No Yes/No prompts by default.** The agent does not stop to ask, and the built-in risk gate for
+  destructive bash commands is opt-in (`TA_CONFIRM=1`), so headless and scripted runs never hang on
+  a dialog.
+- **Local model routing first.** Aliases and fallbacks live in a LiteLLM router or llama.cpp; ta
+  talks to it with `models.json`, and warns when a model's thinking level never reaches the server.
+- **Works with terminal session managers.** `tsm` and `herdr` show pane state (OSC 7501) and can
+  resume a session in a new pane.
+- **One writer per session.** A session file open in another ta/pi process is refused instead of
+  being written twice.
+
 ## Data folder
 
 ta keeps models, settings, sessions, skills, extensions, themes, prompts, MCP servers and logins in
@@ -289,6 +322,14 @@ Releases: bump `package.json` "version", commit, push tag `vX.Y.Z`. The release 
 Linux and Windows, builds the Windows installer, runs the security gate on the tarball (package
 contents, gitleaks, `npm audit`, registry signatures, OSV) and publishes the tarball, the
 installer and the Homebrew formula. See `packaging/README.md`.
+
+## Docs
+
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — what is public API, what may change, how
+  deprecation works, and the tests that pin it (`test/surface.test.ts`).
+- [docs/MIGRATION.md](docs/MIGRATION.md) — moving from `tim-agent` and from older ta releases.
+- [CHANGELOG.md](CHANGELOG.md) — what changed in each release.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — setting up, tests, pull requests.
 
 ## License
 
