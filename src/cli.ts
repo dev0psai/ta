@@ -186,9 +186,12 @@ async function askLine(prompt: string, secret = false): Promise<string | undefin
 async function listModels(search: string | true): Promise<number> {
 	const path = modelsPath(process.env);
 	if (!existsSync(path)) {
-		// No models.json: a clean machine (nothing to list yet) or a machine that only signed in.
+		// No models.json: a clean machine (nothing to list yet) or a machine that only signed in
+		// (pi-ai providers in auth.json, or a llama.cpp server from /login llama.cpp).
 		const { signedInBuiltins } = await import("./run.ts");
-		const signedIn = await signedInBuiltins(process.env).catch(() => []);
+		const signedIn: Array<{ id: string; models: Array<{ id: string; contextWindow?: number }> }> = await signedInBuiltins(process.env).catch(() => []);
+		const llama = await (await import("./llama.ts")).llamaProvider(process.env).catch(() => undefined);
+		if (llama) signedIn.push({ id: "llama.cpp", models: llama.models });
 		if (!signedIn.length) {
 			process.stdout.write(`no models.json at ${path}\nadd a provider to it (README, "First run"), or sign in with:\n  ta auth login            (lists the providers)\n  ta auth login <provider>  e.g. anthropic, openai-codex, google\n`);
 			return 1;
