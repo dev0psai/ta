@@ -133,3 +133,22 @@ test("headless without a model keeps the clear error (no onboarding state)", asy
 		/no model available: add a provider to .*models\.json/,
 	);
 });
+
+test("onboarding picks a plain chat model, not a research/embedding variant", async () => {
+	const root = mkdtempSync(join(tmpdir(), "ta-pick-"));
+	const agent = join(root, "agent");
+	mkdirSync(agent, { recursive: true });
+	const env = { TA_AGENT_DIR: agent, TA_CONFIG_DIR: join(root, "cfg") } as NodeJS.ProcessEnv;
+	const rt = await Runtime.create({ cwd: root, noSession: true, noMcp: true, mode: "tui", env, allowUnconfigured: true, log: () => {} });
+	try {
+		writeFileSync(
+			join(agent, "models.json"),
+			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "gemini-4-hydrogen" }, { id: "text-embedding-1" }] } } }),
+		);
+		rt.reloadProvider();
+		assert.equal(rt.unconfigured, false);
+		assert.equal(rt.modelId, "gemini-2.5-flash", "shortest plain chat model wins");
+	} finally {
+		setHomeProvider(undefined);
+	}
+});
