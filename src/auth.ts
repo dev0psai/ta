@@ -96,6 +96,39 @@ export class FileCredentialStore implements CredentialStore {
 	}
 }
 
+/**
+ * One built-in pi-ai provider by its id, without loading the other ~40 (each is a module plus its
+ * JSON model list). pi-ai exports every provider as its own subpath, and the provider factory is
+ * `<camelCase id>Provider`; the exports are also searched by result for anything named differently.
+ */
+export async function builtinProviderById(id: string): Promise<Provider | undefined> {
+	if (!/^[a-z0-9-]+$/.test(id)) return undefined;
+	let mod: Record<string, unknown>;
+	try {
+		mod = (await import(`@earendil-works/pi-ai/providers/${id}`)) as Record<string, unknown>;
+	} catch {
+		return undefined;
+	}
+	const camel = id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+	const named = mod[`${camel}Provider`];
+	const tryMake = (fn: unknown): Provider | undefined => {
+		if (typeof fn !== "function") return undefined;
+		try {
+			const p = (fn as () => { id?: string })();
+			return p && typeof p === "object" && p.id === id ? (p as Provider) : undefined;
+		} catch {
+			return undefined;
+		}
+	};
+	const hit = tryMake(named);
+	if (hit) return hit;
+	for (const [k, v] of Object.entries(mod)) if (/Provider$/.test(k)) {
+		const p = tryMake(v);
+		if (p) return p;
+	}
+	return undefined;
+}
+
 let builtins: Promise<Provider[]> | undefined;
 /** pi-ai's built-in providers (openai-codex, anthropic, github-copilot, ...), loaded on first use. */
 export function builtinProviderList(): Promise<Provider[]> {

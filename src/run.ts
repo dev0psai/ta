@@ -34,7 +34,7 @@ import { loadMcpConfig, McpHub } from "./mcp.ts";
 import { isTrusted, setTrusted } from "./user-settings.ts";
 import { selectTools } from "./args.ts";
 import { CODEMODE_TOOL, makeCodemodeTool } from "./codemode.ts";
-import { authPath, builtinProviderList, FileCredentialStore, readAuth } from "./auth.ts";
+import { authPath, builtinProviderById, FileCredentialStore, readAuth } from "./auth.ts";
 import { existsSync as fileExists, readFileSync as readText } from "node:fs";
 import { dirname, resolve, resolve as resolvePath } from "node:path";
 import { piSessionsInHerdr } from "./herdr.ts";
@@ -1920,20 +1920,24 @@ function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): 
 export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string) => void): Promise<NonNullable<RunOptions["builtinProviders"]>> {
 	const ids = Object.keys(readAuth(env));
 	if (!ids.length || env.TA_BUILTIN_PROVIDERS === "0") return [];
-	try {
-		const all = await builtinProviderList();
-		return all
-			.filter((p) => ids.includes(p.id))
-			.map((p) => ({
+	// Only the providers auth.json names are loaded (each is a module plus its JSON model list;
+	// loading all ~40 of them at every tab start cost ~5 MB and tens of ms, usually for nothing).
+	const out: NonNullable<RunOptions["builtinProviders"]> = [];
+	for (const id of ids) {
+		try {
+			const p = await builtinProviderById(id);
+			if (!p) continue;
+			out.push({
 				id: p.id,
 				name: p.name ?? p.id,
 				provider: p,
 				models: p.getModels().map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, maxTokens: m.maxTokens, reasoning: m.reasoning, input: m.input as Array<"text" | "image"> })),
-			}));
-	} catch (e) {
-		log?.(`built-in providers: ${(e as Error).message}`);
-		return [];
+			});
+		} catch (e) {
+			log?.(`built-in provider ${id}: ${(e as Error).message}`);
+		}
 	}
+	return out;
 }
 
 /**

@@ -2,6 +2,15 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.7
+
+- **Faster, leaner start-up:** pi-ai's built-in providers are loaded one by one, only the ids
+  `auth.json` names (before: all ~40, ~100 ms and ~5 MB per tab). A session with no built-in login
+  now creates in ~8 ms instead of ~100 ms; RSS without plugins 35 MB (was 41).
+- **Docs:** `docs/DESIGN.md` (why ta), `docs/COOKBOOK.md` (recipes), `docs/PERFORMANCE.md` (measured
+  costs), `docs/ROADMAP-1.0.md` (what 1.0 needs), plus an unpublished launch draft in
+  `docs/LAUNCH.md`.
+
 ## 0.9.6
 
 - **Extension API: `ctx.ui.setEditorComponent` / `getEditorComponent`** (the last piece of pi 1.10's
