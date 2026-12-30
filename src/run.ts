@@ -82,6 +82,8 @@ export interface RunOptions {
 	onCompaction?: (e: { phase: "start" | "done" | "failed"; tokensBefore?: number; tokensAfter?: number; messages?: number; error?: string }) => void;
 	/** The loop guard blocked a call (message says why). */
 	onLoopGuard?: (msg: string) => void;
+	/** A one-line notice for the user (TUI note, stderr headless), e.g. "this model takes no images". */
+	onNotice?: (msg: string) => void;
 	/** Start without a model yet (a first run: the TUI opens and waits for /login or models.json). */
 	allowUnconfigured?: boolean;
 	/** --no-session: keep everything in memory, write nothing. */
@@ -128,12 +130,71 @@ type Level = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 const LEVELS: Level[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
+ * The model a provider's sign-in should start on (pi 1.10's defaultModelPerProvider): a flagship
+ * chat model each vendor recommends. Used first when it is in the provider's catalog; rankModels is
+ * the fallback for providers not listed or whose catalog no longer has it.
+ */
+export const PROVIDER_DEFAULT_MODEL: Record<string, string> = {
+	"amazon-bedrock": "us.anthropic.claude-opus-5-5",
+	"ant-ling": "Ling-3.1-flash",
+	anthropic: "claude-opus-5-5",
+	openai: "gpt-6.2-sol",
+	azure: "gpt-6.2-sol",
+	"openai-codex": "gpt-6.2-sol",
+	radius: "deepseek-v4.1-flash",
+	nvidia: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+	deepseek: "deepseek-v4-pro",
+	google: "gemini-4-argon",
+	"google-vertex": "gemini-4-argon",
+	"github-copilot": "gpt-6.1-sol",
+	openrouter: "moonshotai/kimi-k2.7-code",
+	"vercel-ai-gateway": "zai/glm-5.3",
+	xai: "grok-4.7",
+	groq: "openai/gpt-oss-120b",
+	cerebras: "gpt-oss-120b",
+	zai: "glm-5.3",
+	"zai-coding-cn": "glm-5.3",
+	mistral: "mistral-medium-latest",
+	minimax: "MiniMax-M3",
+	"minimax-cn": "MiniMax-M3",
+	moonshotai: "kimi-k2.7-code",
+	"moonshotai-cn": "kimi-k2.7-code",
+	huggingface: "moonshotai/Kimi-K2.7-Code",
+	fireworks: "accounts/fireworks/models/kimi-k3",
+	together: "moonshotai/Kimi-K3",
+	baseten: "zai-org/GLM-5.3",
+	opencode: "kimi-k3.1-pro",
+	"opencode-go": "kimi-k3.1-pro",
+	"kimi-coding": "kimi-for-coding",
+	meta: "muse-spark-1.3",
+	"cloudflare-workers-ai": "@cf/zai-org/glm-5.3",
+	"cloudflare-ai-gateway": "workers-ai/@cf/zai-org/glm-5.3",
+	"qwen-token-plan": "qwen3.8-max",
+	"qwen-token-plan-cn": "qwen3.8-max",
+	"qwen-token-plan-individual": "qwen3.8-max",
+	"qwen-token-plan-individual-cn": "qwen3.8-max",
+	xiaomi: "mimo-v2.6-pro",
+	"xiaomi-token-plan-cn": "mimo-v2.6-pro",
+	"xiaomi-token-plan-ams": "mimo-v2.6-pro",
+	"xiaomi-token-plan-sgp": "mimo-v2.6-pro",
+};
+
+/** The default model of a provider: its known default when available, else the best-ranked one. */
+export function defaultModelFor(provider: string, ids: string[]): string | undefined {
+	const known = PROVIDER_DEFAULT_MODEL[provider];
+	if (known && ids.includes(known)) return known;
+	return rankModels(ids)[0];
+}
+
+/**
  * A provider's models in the order a first run should try them: its own "-latest" alias (it follows
  * the provider's current model, so it does not age out the way a pinned version does), then plain
  * chat models newest-version first; research/embedding/image/preview variants last.
  */
 export function rankModels(ids: string[]): string[] {
-	const off = /(embed|image|tts|whisper|audio|rerank|guard|moderation|deep-research|robotics|preview|lite)/i;
+	// Off the default path: non-chat models, research/preview variants, and router meta-aliases
+	// (OpenRouter's "~vendor/x-latest" and "openrouter/auto" pick a model for you, often a premium one).
+	const off = /(embed|image|tts|whisper|audio|rerank|guard|moderation|deep-research|robotics|preview|lite|^~|\/~|(^|\/)auto$|:free$)/i;
 	const version = (id: string) => Number((id.match(/(\d+(?:\.\d+)?)/) ?? [])[1] ?? 0);
 	const latest = ids.filter((id) => /-latest$/.test(id) && !off.test(id)).sort((a, b) => a.length - b.length);
 	const chat = ids.filter((id) => !off.test(id) && !/-latest$/.test(id)).sort((a, b) => version(b) - version(a) || a.length - b.length);
@@ -1431,7 +1492,9 @@ export class Runtime {
 		if (mine.defaultModel) candidates.push(mine.defaultModel);
 		// No saved/default model: the provider's "-latest" alias, else its newest plain chat model (see rankModels).
 		for (const id of Object.keys(this.catalog.providers).sort((a, b) => (a === homeProvider() ? -1 : b === homeProvider() ? 1 : 0))) {
-			for (const m of rankModels(this.catalog.providers[id].models.map((x) => x.id))) candidates.push(refOf(id, m));
+			const ids = this.catalog.providers[id].models.map((x) => x.id);
+			const first = defaultModelFor(id, ids);
+			for (const m of first ? [first, ...rankModels(ids).filter((x) => x !== first)] : rankModels(ids)) candidates.push(refOf(id, m));
 		}
 		for (const ref of candidates.filter(real)) {
 			try {
@@ -1723,9 +1786,18 @@ export class Runtime {
 		}
 		// enableSkillCommands: false turns /skill:name off (the text goes as typed).
 		const skillCmds = piSettings(this.o.env ?? process.env).enableSkillCommands !== false;
-		const body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
+		let body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
 		// images.blockImages: attachments are not sent.
 		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
+		// A text-only model (models.json "input": ["text"]): the provider library drops the image
+		// silently and the model then goes looking for the file with tools. Say so in the prompt so
+		// the answer is honest, and tell the user (once per prompt) to pick a vision model.
+		const vision = !!(this.agent.state.model as { input?: string[] }).input?.includes("image");
+		if (images.length && !vision) {
+			this.o.onNotice?.(`${this.modelId} does not take images (models.json "input"); the ${images.length > 1 ? `${images.length} images were` : "image was"} not sent. /model to pick a vision model.`);
+			body = `${body}\n\n[${images.length} image${images.length > 1 ? "s" : ""} attached, but the current model cannot see images; say so instead of inspecting the file.]`;
+			images = [];
+		}
 		// Attached images (Ctrl+V paste, @file.png): image content blocks.
 		const userMsg = { role: "user", content: images.length ? [{ type: "text", text: body }, ...images] : body, timestamp: Date.now() } as AgentMessage;
 		input.push(userMsg);
@@ -2103,7 +2175,10 @@ function safeCatalog(path: string, log?: (m: string) => void, env: NodeJS.Proces
 /** First model of the first non-LiteLLM provider (a signed-in pi-ai provider), as provider/model. */
 function firstBuiltinModel(cat: Catalog, env: NodeJS.ProcessEnv = process.env): string {
 	const id = Object.keys(cat.providers).sort()[0];
-	const first = id ? cat.providers[id]!.models[0]?.id : undefined;
+	// Same choice as onboarding (rankModels): the "-latest" alias, else the newest plain chat model,
+	// not whatever sorts first in the catalog (google: deep-research-max-preview; openrouter:
+	// a routing alias to a premium model).
+	const first = id ? defaultModelFor(id, cat.providers[id]!.models.map((m) => m.id)) : undefined;
 	if (!id || !first) throw new Error(`no model available: add a provider to ${modelsPath(env)} (README, First run), or sign in with \`ta auth login <provider>\``);
 	return refOf(id, first);
 }

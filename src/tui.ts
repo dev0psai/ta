@@ -980,6 +980,7 @@ export async function runTui(
 		...opts,
 		...o,
 		mode: "tui",
+		onNotice: (m: string) => note(yellow(m)),
 		// A first run has no model yet: the UI still opens, so /login or a models.json can be used.
 		allowUnconfigured: true,
 		confirm,

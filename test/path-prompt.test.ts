@@ -39,3 +39,36 @@ test("expandAttachments: a bare image path is attached as an image", { skip: !un
 	const none = expandAttachments("/model main", dir);
 	assert.equal(none.images.length, 0);
 });
+
+test("a text-only model gets no image (and says so) instead of the model hunting for the file", async () => {
+	const { createServer } = await import("node:http");
+	const { Runtime } = await import("../src/run.ts");
+	let seen: unknown;
+	const server = createServer((req, res) => {
+		let raw = "";
+		req.on("data", (c) => (raw += c));
+		req.on("end", () => {
+			seen = JSON.parse(raw);
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: { role: "assistant", content: "I cannot see images" }, finish_reason: null }] });
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	const port = (server.address() as { port: number }).port;
+	const dir = mkdtempSync(join(tmpdir(), "ta-noimg-"));
+	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "x", models: [{ id: "text-only", input: ["text"], contextWindow: 9000, maxTokens: 100, reasoning: false }] } } }));
+	const notices: string[] = [];
+	try {
+		const rt = new Runtime({ cwd: dir, model: "text-only", yes: true, env: { TA_AGENT_DIR: dir, TA_CONFIG_DIR: join(dir, "cfg"), TA_HINDSIGHT: "0", TA_PLUGINS: "" } as NodeJS.ProcessEnv, onNotice: (m) => notices.push(m), log: () => {} });
+		await rt.prompt("what color?", [{ type: "image", data: PNG.toString("base64"), mimeType: "image/png" }]);
+		const sent = JSON.stringify(seen);
+		assert.ok(!sent.includes("image_url"), "no image part sent to a text-only model");
+		assert.match(sent, /cannot see images/);
+		assert.match(notices.join("\n"), /does not take images/);
+	} finally {
+		server.close();
+	}
+});

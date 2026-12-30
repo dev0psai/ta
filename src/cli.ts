@@ -76,6 +76,7 @@ const onRetry = (e: { attempt: number; max: number; delayMs: number; error: stri
 /** Options every mode shares, from the flags (session choice, tools, prompt, feature switches). */
 export function runOptions(args: Args) {
 	return {
+		onNotice: (m: string) => process.stderr.write(`ta: ${m}\n`),
 		cwd: process.cwd(),
 		model: args.model,
 		thinking: args.thinking,

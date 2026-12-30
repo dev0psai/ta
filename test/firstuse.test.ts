@@ -177,3 +177,12 @@ test("ta auth login <provider> --key-stdin signs in from a pipe (no TTY, key nev
 	if (process.platform !== "win32") assert.equal((await import("node:fs")).statSync(join(agent, "auth.json")).mode & 0o777, 0o600);
 	assert.ok(!out.includes("test-key-value-123"), "the key is not printed");
 });
+
+test("default model of a signed-in provider: its known default (pi's table), else the ranking", async () => {
+	const { defaultModelFor } = await import("../src/run.ts");
+	assert.equal(defaultModelFor("google", ["deep-research-max-preview-04-2026", "gemini-2.5-flash", "gemini-4-argon", "gemini-flash-latest"]), "gemini-4-argon");
+	assert.equal(defaultModelFor("openrouter", ["~anthropic/claude-fable-latest", "openrouter/auto", "moonshotai/kimi-k2.7-code", "openai/gpt-chat-latest"]), "moonshotai/kimi-k2.7-code");
+	// The known default is gone from the catalog: fall back to the ranking (no router meta-aliases).
+	assert.equal(defaultModelFor("openrouter", ["~anthropic/claude-fable-latest", "openrouter/auto", "mistralai/mistral-small-2603"]), "mistralai/mistral-small-2603");
+	assert.equal(defaultModelFor("someone-new", ["x-preview", "x-2", "x-3"]), "x-3");
+});

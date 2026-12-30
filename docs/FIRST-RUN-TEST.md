@@ -123,3 +123,28 @@ Go, NG, Grok, GLM, Loc, Syn, MM, Gem, CL and `main` answered `ok`; GF (gemini-fr
 
 Fixed in 0.9.17: a single `llama-server` (no per-model status, unlike a `llama serve` router)
 crashed the llama.cpp provider; and `ta --list-models` with only auth.json now includes llama.cpp.
+
+## Each provider alone, full check (0.9.21)
+
+Every provider as the only one configured, no `-m` (ta picks), then a tool task (create
+hello.txt, cat it), an image (`@red.png`), thinking `off` and `high`.
+
+| provider | default model | tools | image | thinking off / high |
+|---|---|---|---|---|
+| litellm, bifrost, tgr, litellm-away, bifrost-away | glm-5.4 | ok | ok | ok / ok |
+| synthetic | syn:large:text | ok | ok | ok / ok |
+| openrouter (models.json) | moonshotai/kimi-k2.6 | ok | ok | ok / ok |
+| openrouter (sign-in) | moonshotai/kimi-k2.7-code | ok | ok | ok / ok |
+| google (sign-in) | gemini-4-argon | ok | ok | ok / ok |
+| gemini-studio | gemini-4-neon | ok | ok | ok / ok |
+| ds4-macstudio | qwen3.8-flash-next | ok | ok | ok / ok |
+| llama.cpp (b550, sign-in) | qwen4-35b-a3b | ok | text-only model ("Blind") | ok / ok |
+| nanogpt | z-ai/glm-5.3 | ok | 400: model has no vision (models.json says it has) | ok / ok |
+| minimax | MiniMax-M4 | ok | ok | **400 on `off`**: M4 requires thinking / ok |
+| opencode-go, dashscope | — | 429 / 403 quota | | |
+
+x670 (Windows), litellm and bifrost alone: default prompt ok, tool task wrote and read the file.
+
+Config issues found (models.json, not ta): `nanogpt/z-ai/glm-5.3` is listed with image input but
+the provider rejects images; x670's `litellm/glm-5.4` is `input: ["text"]` while the Mac's says
+`["text","image"]`. MiniMax-M4 refuses thinking `off`; pick `low` for it.
