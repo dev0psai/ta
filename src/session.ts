@@ -102,12 +102,15 @@ export interface Entry {
 
 export interface Header {
 	type: "session";
-	version: 3;
+	version: typeof SESSION_VERSION;
 	id: string;
 	timestamp: string;
 	cwd: string;
 	parentSession?: string;
 }
+
+/** Version of the session JSONL header this ta writes and reads (docs/COMPATIBILITY.md). */
+export const SESSION_VERSION = 3;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -237,7 +240,7 @@ export class SessionStore {
 		const ts = new Date().toISOString();
 		const dir = opts.flat ?? flatRoots.has(sessionsRoot) ? sessionsRoot : join(sessionsRoot, cwdDirName(cwd));
 		const path = join(dir, `${ts.replace(/[:.]/g, "-")}_${id}.jsonl`);
-		const header: Header = { type: "session", version: 3, id, timestamp: ts, cwd, ...(opts.parentSession ? { parentSession: opts.parentSession } : {}) };
+		const header: Header = { type: "session", version: SESSION_VERSION, id, timestamp: ts, cwd, ...(opts.parentSession ? { parentSession: opts.parentSession } : {}) };
 		// Like pi, the file is written lazily on the first append, so an unused
 		// session leaves nothing behind.
 		const s = new SessionStore(path, header, []);
