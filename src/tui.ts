@@ -2182,7 +2182,9 @@ export async function runTui(
 		editor.addToHistory(text);
 		editor.setText("");
 		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:")) {
-			if (running && !/^\/(context|session|name|version|hotkeys|copy|changelog|mcp|litellm)\b/.test(text)) {
+			// Commands that only read state or switch model/thinking work while a response streams
+			// (like pi): the switch reaches the next request of the same run.
+			if (running && !/^\/(context|session|name|version|hotkeys|copy|changelog|mcp|litellm|model|thinking|scoped-models)\b/.test(text)) {
 				note(yellow("wait for the run to finish (or Esc) before /" + text.slice(1).split(" ")[0]));
 				return;
 			}

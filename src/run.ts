@@ -324,18 +324,20 @@ export class Runtime {
 			steeringMode: mine.steeringMode ?? "one-at-a-time",
 			followUpMode: mine.followUpMode ?? "one-at-a-time",
 			// Between turns of a run (after tool results), like prepareNextTurn.
-			prepareRequest: async ({ context, model }, signal) => {
+			prepareRequest: async ({ context, model, thinkingLevel }, signal) => {
 				if (this.compacting) return undefined;
 				const did = await this.maybeCompact(signal);
-				// The loop keeps its own model and context for the run. A model switch
-				// or context edit made mid-run (plugins at turn_end: refusal-fallback,
-				// or the user's Ctrl+P) must reach the next request.
-				const update: { context?: typeof context; model?: typeof model } = {};
+				// The loop keeps its own model, thinking level and context for the run. A switch or
+				// context edit made mid-run (plugins at turn_end: refusal-fallback, or the user's
+				// Ctrl+P / Shift+Tab / /model / /thinking) must reach the next request.
+				const update: { context?: typeof context; model?: typeof model; thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" } = {};
 				if (did || this.contextDirty) update.context = { ...context, messages: this.agent.state.messages.slice() };
 				this.contextDirty = false;
 				const cur = this.agent.state.model;
 				if (cur && (cur.id !== model.id || cur.provider !== model.provider)) update.model = cur;
-				return update.context || update.model ? update : undefined;
+				const level = String(this.agent.state.thinkingLevel ?? "off") as typeof update.thinkingLevel;
+				if (level !== (thinkingLevel ?? "off")) update.thinkingLevel = level;
+				return update.context || update.model || update.thinkingLevel ? update : undefined;
 			},
 			beforeToolCall: async ({ toolCall, args }) => {
 				// Loop guard: a model stuck in a loop (one session made 723

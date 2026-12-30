@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.5
+
+- **Switch model or thinking level in the middle of a response (like pi):** `/model`, `/thinking`,
+  `/scoped-models` are accepted while a response streams (they used to be refused with "wait for
+  the run to finish"), and a thinking-level change (Shift+Tab, `/thinking`, a plugin) now reaches
+  the next request of the same run, as a model change (Ctrl+P, `/model`, a plugin) already did.
+  The switch applies from the next provider request; text already streamed stays.
+
 ## 0.9.4
 
 - **Extension API, the last useful pieces of pi 1.10:** `ctx.ui.setHeader` (a component above the
