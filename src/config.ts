@@ -47,9 +47,15 @@ export interface Catalog {
 	skipped: Array<{ id: string; reason: string }>;
 }
 
-/** Every usable provider in models.json; litellm (home) is required. */
+/** Every usable provider in models.json. The home provider is litellm when present, else the first provider. */
 export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = process.env): Catalog {
-	const raw = parseJson(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
+	let raw: { providers?: Record<string, ProviderSpec> };
+	try {
+		raw = parseJson<{ providers?: Record<string, ProviderSpec> }>(readFileSync(path, "utf8"));
+	} catch (e) {
+		// A broken file is the user's config, not a ta bug: name the file and the parse error.
+		throw new Error(`${path}: invalid JSON: ${(e as Error).message}`);
+	}
 	const providers: Record<string, ProviderSpec> = {};
 	const skipped: Catalog["skipped"] = [];
 	for (const [id, p] of Object.entries(raw.providers ?? {})) {
@@ -58,13 +64,22 @@ export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = proces
 		else if (!(SUPPORTED_APIS as readonly string[]).includes(api)) skipped.push({ id, reason: `api ${api}` });
 		else providers[id] = { ...p, api, models: p.models ?? [] };
 	}
-	// Home provider: TA_HOME_PROVIDER, else settings "homeProvider", else litellm; must exist.
+	// Home provider: TA_HOME_PROVIDER, else settings "homeProvider", else litellm; a file without
+	// litellm (a first run with only anthropic, bifrost, a local server) uses its first provider as
+	// home instead of refusing to start.
 	let want = "";
 	try {
 		want = (env.TA_HOME_PROVIDER || loadUserSettings(env).homeProvider || "").trim();
 	} catch {}
-	setHomeProvider(want && providers[want] ? want : DEFAULT_HOME_PROVIDER);
-	if (!providers[homeProvider()]) loadProvider(path, homeProvider()); // throws the precise reason
+	const ids = Object.keys(providers).sort();
+	const home = want && providers[want] ? want : providers[DEFAULT_HOME_PROVIDER] ? DEFAULT_HOME_PROVIDER : ids[0];
+	if (!home) {
+		// Nothing usable in the file (or no file): say what to do, not "provider litellm not found".
+		if (!ids.length && skipped.length) throw new Error(`${path}: no usable provider (${skipped.map((s) => `${s.id}: ${s.reason}`).join(", ")}); fix the entry, add a provider (README, First run), or sign in with \`ta auth login <provider>\``);
+		if (!ids.length) throw new Error(`${path}: no providers defined; add one (README, First run) or sign in with \`ta auth login <provider>\``);
+		loadProvider(path, DEFAULT_HOME_PROVIDER); // missing file: throws the precise reason
+	}
+	setHomeProvider(home);
 	return { providers, skipped };
 }
 

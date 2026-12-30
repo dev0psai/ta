@@ -226,7 +226,7 @@ export class Runtime {
 		const mine = loadUserSettings(env);
 		// The settings default counts only if ta has its provider (not e.g. openai-codex).
 		const piDefault = defaults.model && (!defaults.model.includes("/") || this.catalog.providers[defaults.model.split("/")[0]]) ? defaults.model : undefined;
-		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TA_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog));
+		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TA_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog, env));
 		const { provider: provId, spec } = this.resolveRef(want);
 		this.providerId = provId;
 		this.startProvider = provId;
@@ -1952,10 +1952,10 @@ function safeCatalog(path: string, log?: (m: string) => void, env: NodeJS.Proces
 }
 
 /** First model of the first non-LiteLLM provider (a signed-in pi-ai provider), as provider/model. */
-function firstBuiltinModel(cat: Catalog): string {
+function firstBuiltinModel(cat: Catalog, env: NodeJS.ProcessEnv = process.env): string {
 	const id = Object.keys(cat.providers).sort()[0];
 	const first = id ? cat.providers[id]!.models[0]?.id : undefined;
-	if (!id || !first) throw new Error("no model available: add `litellm` to models.json, or sign in with `ta auth login <provider>` (see README, First run)");
+	if (!id || !first) throw new Error(`no model available: add a provider to ${modelsPath(env)} (README, First run), or sign in with \`ta auth login <provider>\``);
 	return refOf(id, first);
 }
 

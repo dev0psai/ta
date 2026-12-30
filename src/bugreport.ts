@@ -37,6 +37,9 @@ export function isStrangeError(message: string): boolean {
 	const m = (message ?? "").toLowerCase();
 	if (!m.trim()) return false;
 	const known = [
+		// Configuration and file-system problems are the user's files, not ta's code. A missing
+		// *module* is the exception: that is a broken install or a deleted keg, a ta problem.
+		/(?!.*cannot find module).*(invalid json|unexpected token .*json|expected property name|no providers defined|no usable provider|provider .* not found|enoent|eacces|eperm|enotdir)/,
 		/\b(400|401|403|404|408|409|413|422|429)\b/,
 		/context.?(length|window)|too many tokens|maximum context|prompt is too long|max_tokens|token limit|exceeds? .*(limit|maximum)/,
 		/rate.?limit|quota|insufficient|credit|billing|payment|usage limit|too many requests/,

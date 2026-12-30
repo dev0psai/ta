@@ -35,6 +35,7 @@ test("isStrangeError: known user/environment failures are not bugs; unknown and 
 		"quota exceeded for billing account",
 		"model foo not found",
 		'400: {"message":"No connected db."}',
+		"SyntaxError: Unexpected token < in JSON at position 0", // the server answered with HTML
 	]) {
 		assert.equal(isStrangeError(m), false, m);
 	}
@@ -43,7 +44,6 @@ test("isStrangeError: known user/environment failures are not bugs; unknown and 
 		"502 Bad Gateway",
 		"Cannot find module '/opt/homebrew/Cellar/ta/0.9.6/libexec/node_modules/ta/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js' imported from .lazy.js",
 		"TypeError: Cannot read properties of undefined (reading 'models')",
-		"SyntaxError: Unexpected token < in JSON at position 0",
 		"ReferenceError: foo is not defined",
 		"Invalid response: no choices",
 		"something odd happened",
