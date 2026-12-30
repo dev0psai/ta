@@ -88,6 +88,16 @@ import { join, resolve, sep } from "node:path";
 import { TsmEvents } from "./tsm-events.ts";
 import { TerminalReporter } from "./terminal.ts";
 
+/** Current git branch of a directory ("detached" on a detached HEAD), null outside a repo. */
+function gitBranchOf(cwd: string): string | null {
+	try {
+		const b = execFileSync("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: 1000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+		return b || null;
+	} catch {
+		return null;
+	}
+}
+
 // Every colour comes from the theme (theme.ts): the standard tokens for the
 // same element. The short names below are roles, not literal colours.
 const th = getTheme();
@@ -464,11 +474,17 @@ export async function runTui(
 	// Plugin widgets (setWidget, placement belowEditor).
 	const widgets = new Map<string, Text>();
 	const widgetBox = new Container();
+	// ctx.ui.setFooter replaces the built-in footer inside this slot; ctx.ui.setHeader adds a
+	// component above the transcript (a startup banner; it scrolls with the conversation).
+	const footerSlot = new Container();
+	footerSlot.addChild(footer);
+	const headerSlot = new Container();
+	transcript.children.unshift(headerSlot);
 	tui.addChild(transcript);
 	tui.addChild(status);
 	tui.addChild(editor);
 	tui.addChild(widgetBox);
-	tui.addChild(footer);
+	tui.addChild(footerSlot);
 	// Fullscreen: the transcript scrolls in a view, the editor dock stays fixed below (chat viewport).
 	if (isViewportTUI(tui)) {
 		const scrollbar = ((ps.fullscreenScrollbar ?? fs.scrollbar) as "hidden" | "auto" | "always" | undefined) ?? "auto";
@@ -477,7 +493,7 @@ export async function runTui(
 			{ component: status, shrink: 1, minSize: 0 },
 			{ component: editor, shrink: 1, minSize: 3 },
 			{ component: widgetBox, shrink: 1, minSize: 0 },
-			{ component: footer, shrink: 1, minSize: 0 },
+			{ component: footerSlot, shrink: 1, minSize: 0 },
 		]);
 		tui.setLayoutRoot(new VStack([
 			{ component: view, basis: 0, grow: 1, shrink: 1, minSize: 1 },
@@ -997,6 +1013,47 @@ export async function runTui(
 			addAutocompleteProvider: (factory: (current: unknown) => unknown) => {
 				completionFactories.push(factory);
 				setupCompletion();
+			},
+			setHeader: (factory?: unknown) => {
+				for (const c of [...headerSlot.children]) {
+					try {
+						(c as { dispose?: () => void }).dispose?.();
+					} catch {}
+					headerSlot.removeChild(c);
+				}
+				if (typeof factory === "function") {
+					try {
+						const comp = factory(tui, th);
+						if (comp) headerSlot.addChild(comp);
+					} catch {}
+				}
+				tui.requestRender(true);
+			},
+			setFooter: (factory?: unknown) => {
+				const prev = footerSlot.children.find((c) => c !== footer);
+				if (prev) {
+					try {
+						(prev as { dispose?: () => void }).dispose?.();
+					} catch {}
+					footerSlot.removeChild(prev);
+					footerSlot.addChild(footer);
+				}
+				if (typeof factory === "function") {
+					try {
+						const data = {
+							getGitBranch: () => gitBranchOf(opts.cwd),
+							getExtensionStatuses: () => new Map([...(host.statuses ?? new Map())] as Array<[string, string]>),
+							getAvailableProviderCount: () => rt.modelIds().filter((id) => !!id).length,
+							onBranchChange: () => () => {},
+						};
+						const comp = factory(tui, th, data);
+						if (comp) {
+							footerSlot.removeChild(footer);
+							footerSlot.addChild(comp);
+						}
+					} catch {}
+				}
+				tui.requestRender(true);
 			},
 			setWidget: (key: string, lines: string[] | undefined) => {
 				const old = widgets.get(key);

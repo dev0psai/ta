@@ -205,6 +205,8 @@ export interface HostRuntime {
 	setWorkingIndicator?(options?: { frames?: string[]; intervalMs?: number }): void;
 	/** Switch the theme by name; returns false when there is no such theme. */
 	setThemeByName?(name: string): boolean;
+	setHeader?(factory?: unknown): void;
+	setFooter?(factory?: unknown): void;
 	addAutocompleteProvider?(factory: (current: unknown) => unknown): void;
 	hasPendingMessages?(): boolean;
 	// API pieces ta provides (all optional; missing ones throw a clear error).
@@ -285,6 +287,8 @@ export interface HostCtx {
 		getTheme(name: string): Theme | undefined;
 		setTheme(theme: string | Theme): { success: boolean; error?: string };
 		setWorkingIndicator(options?: { frames?: string[]; intervalMs?: number }): void;
+		setHeader(factory?: unknown): void;
+		setFooter(factory?: unknown): void;
 		addAutocompleteProvider(factory: (current: unknown) => unknown): void;
 	};
 }
@@ -487,6 +491,8 @@ export class PiExtensionHost {
 					return ok ? { success: true } : { success: false, error: `no theme named ${name}` };
 				},
 				setWorkingIndicator: (options) => host.rt.setWorkingIndicator?.(options),
+				setHeader: (factory) => host.rt.setHeader?.(factory),
+				setFooter: (factory) => host.rt.setFooter?.(factory),
 				addAutocompleteProvider: (factory) => host.rt.addAutocompleteProvider?.(factory),
 			},
 		};
