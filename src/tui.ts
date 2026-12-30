@@ -467,7 +467,9 @@ export async function runTui(
 	let update = "";
 	const footer = new Footer(() =>
 		rt
-			? footerText(
+			? rt.unconfigured
+				? gray("no model configured · /login or add a provider to models.json (README, First run)")
+				: footerText(
 					{
 						model: rt.modelId,
 						thinking: rt.agent.state.thinkingLevel,
@@ -958,6 +960,8 @@ export async function runTui(
 		...opts,
 		...o,
 		mode: "tui",
+		// A first run has no model yet: the UI still opens, so /login or a models.json can be used.
+		allowUnconfigured: true,
 		confirm,
 		onEvent,
 		onCompaction,
@@ -1366,6 +1370,20 @@ export async function runTui(
 		await new Promise((r) => setTimeout(r, 0));
 	}
 	rt = await Runtime.create(runtimeOpts({}));
+	if (rt.unconfigured) {
+		note(
+			[
+				bold("Welcome to ta."),
+				"",
+				"No model is configured yet. Either:",
+				gray("  /login                 sign in to a provider (Claude, Codex, Copilot, xAI, Gemini, ...)"),
+				gray(`  models.json            add a provider in ${join(agentDir(process.env), "models.json")} (README, First run)`),
+				"",
+				`Then use ${bold("/model")} to pick one. Your first message waits until then.`,
+			].join("\n"),
+		);
+		tui.requestRender();
+	}
 	// Keys typed during startup sit in stdin until the event loop is free again: let them go
 	// through the startup filter first (text kept, Enter dropped), then hand input over.
 	if (process.env.TA_EARLY_UI !== "0") await new Promise((r) => setTimeout(r, 30));
@@ -2050,6 +2068,7 @@ export async function runTui(
 					closeDialog();
 					await rt.reloadAuth();
 					note(green(`${name}: signed in · its models are in /model`));
+					if (!rt.unconfigured && rt.modelId !== "ta-none/none") note(green(`model ${rt.modelId} (ready)`));
 				} catch (e) {
 					closeDialog();
 					note(red(`${id}: ${(e as Error).message}`));
@@ -2116,7 +2135,15 @@ export async function runTui(
 				}
 				return true;
 			}
-			case "model":
+			case "model": {
+				// A models.json edited while ta runs (a first run) is picked up without a restart.
+				const wasUnconfigured = rt.unconfigured;
+				rt.reloadProvider();
+				if (wasUnconfigured && !rt.unconfigured) note(green(`model ${rt.modelId} (ready)`));
+				if (!rt.modelIds().length) {
+					note(yellow(`no models yet: add a provider to ${join(agentDir(process.env), "models.json")} (README, First run), or /login`));
+					return true;
+				}
 				if (rest) {
 					try {
 						await rt.selectModel(rest);
@@ -2128,6 +2155,7 @@ export async function runTui(
 				}
 				pickModel();
 				return true;
+			}
 		}
 		if (rt.plugins && (await rt.plugins.runCommand(cmd, rest))) return true;
 		return false;
@@ -2276,6 +2304,13 @@ export async function runTui(
 			return;
 		}
 		if (!text) return;
+		// First run: nothing to talk to yet. Slash commands still work (/login, /model, /bug, ...).
+		if (rt.unconfigured && !text.startsWith("/")) {
+			// Nothing to send to yet: explain instead of queueing the message (the editor is cleared,
+			// so a "/model" typed next is a command, not part of this text).
+			note(yellow(`no model configured yet: /login to sign in, or add a provider to models.json (README, First run)`));
+			return;
+		}
 		editor.addToHistory?.(text);
 		editor.setText("");
 		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:")) {

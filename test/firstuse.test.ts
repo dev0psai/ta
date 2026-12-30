@@ -93,3 +93,43 @@ test("first run: a broken or empty models.json explains what to do (and is not c
 	assert.ok(!/provider "litellm" not found/.test(all), `unhelpful first-run error: ${all}`);
 	for (const m of messages) assert.equal(isStrangeError(m), false, `config error called a ta bug: ${m}`);
 });
+
+test("first run (TUI): opens without a model, refuses prompts, onboards once a provider appears", async () => {
+	const port = (server.address() as AddressInfo).port;
+	const root = mkdtempSync(join(tmpdir(), "ta-onboard-"));
+	const agent = join(root, "agent");
+	const cfg = join(root, "cfg");
+	mkdirSync(agent, { recursive: true });
+	mkdirSync(cfg, { recursive: true });
+	const env = { TA_AGENT_DIR: agent, TA_CONFIG_DIR: cfg } as NodeJS.ProcessEnv;
+	const rt = await Runtime.create({ cwd: root, noSession: true, noMcp: true, mode: "tui", env, allowUnconfigured: true, log: () => {} });
+	try {
+		assert.equal(rt.unconfigured, true);
+		assert.match(rt.modelId, /^ta-none\//);
+		await assert.rejects(rt.prompt("hi"), /no model configured: run \/login/);
+		// A provider file appears (the user pastes one in, or signs in via /login).
+		writeFileSync(
+			join(agent, "models.json"),
+			JSON.stringify({ providers: { local: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "x", models: [{ id: "chat", contextWindow: 5000, maxTokens: 200 }] } } }),
+		);
+		rt.reloadProvider();
+		assert.equal(rt.unconfigured, false, "a single new provider is enough");
+		assert.equal(rt.modelId, "chat", "its first model becomes current (and it is the home provider)");
+		calls = 0;
+		assert.equal(await rt.prompt("say ok"), "ok");
+		assert.equal(calls, 1);
+		assert.ok(!rt.session.getEntries().some((e) => JSON.stringify(e).includes("ta-none")), "the placeholder never reaches the session");
+	} finally {
+		setHomeProvider(undefined);
+	}
+});
+
+test("headless without a model keeps the clear error (no onboarding state)", async () => {
+	const root = mkdtempSync(join(tmpdir(), "ta-onboard-hl-"));
+	const agent = join(root, "agent");
+	mkdirSync(agent, { recursive: true });
+	await assert.rejects(
+		Runtime.create({ cwd: root, noSession: true, noMcp: true, mode: "print", env: { TA_AGENT_DIR: agent, TA_CONFIG_DIR: join(root, "cfg") } as NodeJS.ProcessEnv, log: () => {} }),
+		/no model available: add a provider to .*models\.json/,
+	);
+});

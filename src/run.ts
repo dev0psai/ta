@@ -82,6 +82,8 @@ export interface RunOptions {
 	onCompaction?: (e: { phase: "start" | "done" | "failed"; tokensBefore?: number; tokensAfter?: number; messages?: number; error?: string }) => void;
 	/** The loop guard blocked a call (message says why). */
 	onLoopGuard?: (msg: string) => void;
+	/** Start without a model yet (a first run: the TUI opens and waits for /login or models.json). */
+	allowUnconfigured?: boolean;
 	/** --no-session: keep everything in memory, write nothing. */
 	noSession?: boolean;
 	/** --tools / --exclude-tools. */
@@ -125,6 +127,9 @@ const RETRY_MAX_DELAY_MS = 60_000;
 type Level = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 const LEVELS: Level[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+/** Placeholder provider id for a tab that started with no model at all (first run). */
+const PLACEHOLDER_PROVIDER = "ta-none";
+
 export class Runtime {
 	readonly agent: Agent;
 	readonly session: SessionStore;
@@ -132,9 +137,11 @@ export class Runtime {
 	private hindsight?: Hindsight;
 	private recallMsgs = new WeakSet<object>();
 	/** Current model reference: "main" (litellm) or "<provider>/<model>". */
-	modelId: string;
+	modelId!: string;
 	/** Provider of the current model. */
 	providerId: string = homeProvider();
+	/** True on a first run with no provider yet: the TUI is open, prompts wait for /login or models.json. */
+	unconfigured = false;
 	/** Every usable provider from models.json. */
 	catalog!: Catalog;
 	private keys = new Map<string, Promise<string>>();
@@ -226,19 +233,39 @@ export class Runtime {
 		const mine = loadUserSettings(env);
 		// The settings default counts only if ta has its provider (not e.g. openai-codex).
 		const piDefault = defaults.model && (!defaults.model.includes("/") || this.catalog.providers[defaults.model.split("/")[0]]) ? defaults.model : undefined;
-		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TA_MODEL ?? mine.defaultModel ?? piDefault ?? (provider ? "main" : firstBuiltinModel(this.catalog, env));
-		const { provider: provId, spec } = this.resolveRef(want);
-		this.providerId = provId;
-		this.startProvider = provId;
-		this.modelId = refOf(provId, spec.id);
-		const models = this.registry(provId, spec);
-		this.models = models;
-		const model = models.getModel(provId, spec.id);
-		if (!model) throw new Error(`model ${this.modelId} unavailable`);
-		// modelThinkingLevels: a per-model default beats the global one.
-		const perModel = mine.modelThinkingLevels?.[this.modelId] ?? piModelThinking(env, provId, spec.id);
-		const defThinking = perModel ?? mine.defaultThinking ?? defaults.thinking;
-		const level = (LEVELS.includes(o.thinking as Level) ? o.thinking : saved.thinkingLevel ?? (LEVELS.includes(defThinking as Level) ? defThinking : "high")) as Level;
+		// No explicit model: the home provider's first model ("main" on a LiteLLM/Bifrost setup, but a
+		// one-provider file may call it anything), else the first signed-in pi-ai provider.
+		const homeFirst = (() => {
+			const p = this.catalog.providers[homeProvider()];
+			const id = p?.models[0]?.id;
+			return id ? refOf(homeProvider(), id) : undefined;
+		})();
+		let provId: string;
+		let spec: ModelSpec;
+		let level: Level;
+		let model: ReturnType<typeof this.registry>["getModel"] extends (p: string, i: string) => infer M ? M : never;
+		try {
+		const want = o.model ?? (saved.modelId ? (saved.provider && this.catalog.providers[saved.provider] ? `${saved.provider}/${saved.modelId}` : saved.modelId) : undefined) ?? env.TA_MODEL ?? mine.defaultModel ?? piDefault ?? homeFirst ?? firstBuiltinModel(this.catalog, env);
+			({ provider: provId, spec } = this.resolveRef(want));
+			this.providerId = provId;
+			this.startProvider = provId;
+			this.modelId = refOf(provId, spec.id);
+			this.models = this.registry(provId, spec);
+			model = this.models.getModel(provId, spec.id);
+			if (!model) throw new Error(`model ${this.modelId} unavailable`);
+			// modelThinkingLevels: a per-model default beats the global one.
+			const perModel = mine.modelThinkingLevels?.[this.modelId] ?? piModelThinking(env, provId, spec.id);
+			const defThinking = perModel ?? mine.defaultThinking ?? defaults.thinking;
+			level = (LEVELS.includes(o.thinking as Level) ? o.thinking : saved.thinkingLevel ?? (LEVELS.includes(defThinking as Level) ? defThinking : "high")) as Level;
+		} catch (e) {
+			// First run (`ta` with nothing configured): the TUI still opens, so /login and a
+			// models.json pasted into the folder can be used. Headless runs keep the clear error.
+			if (!o.allowUnconfigured) throw e;
+			({ provider: provId, spec } = this.installPlaceholder());
+			model = this.models.getModel(provId, spec.id)!;
+			level = "off" as Level;
+			this.unconfigured = true;
+		}
 
 		// Plugins are loaded by Runtime.create() before construction (o.plugins),
 		// so their tools and skills are part of the first system prompt.
@@ -275,7 +302,7 @@ export class Runtime {
 		}
 		this.agent = new Agent({
 			initialState: {
-				systemPrompt: hasSystem ? "" : withAppended(systemPrompt(o.cwd, rules, this.skills, env.TA_PROMPT === "v1" || env.TA_PROMPT === "v2" || env.TA_PROMPT === "v3" ? env.TA_PROMPT : "v4", this.modelId, o.systemPrompt ? readMaybeFile(o.systemPrompt, o.cwd) : systemMdBase(o.cwd, agentDir(env), isTrusted(o.cwd, env))), o.appendSystemPrompt, o.cwd),
+				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
 				model,
 				thinkingLevel: level,
 				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
@@ -431,7 +458,8 @@ export class Runtime {
 		if (hs) this.hindsight = new Hindsight(hs, log);
 
 		const fresh = !o.session && !o.sessionStore;
-		if (fresh || o.model) this.session.appendModelChange(provId, spec.id);
+		// A placeholder is not a model: never write it into the session (it would be resumed later).
+		if ((fresh || o.model) && provId !== PLACEHOLDER_PROVIDER) this.session.appendModelChange(provId, spec.id);
 		if (fresh || o.thinking) this.session.appendThinkingLevel(level);
 		if (o.name) this.session.setName(o.name);
 
@@ -936,13 +964,46 @@ export class Runtime {
 		const models = this.registry(provId, spec);
 		const model = models.getModel(provId, spec.id);
 		if (!model) throw new Error(`model ${refOf(provId, spec.id)} unavailable`);
+		this.primeKey(provId);
 		void this.keyFor(provId).catch(() => {}); // start fetching the key now
 		this.models = models;
 		this.providerId = provId;
 		this.agent.state.model = model;
 		this.modelId = refOf(provId, spec.id);
+		if (provId !== PLACEHOLDER_PROVIDER) this.unconfigured = false;
 		this.compaction = compactionSettings(provId, spec.id, this.o.env ?? process.env);
 		this.session.appendModelChange(provId, spec.id);
+	}
+
+	/** The system prompt for the current model and skills (built at start, and again after onboarding). */
+	private buildSystemPrompt(env: NodeJS.ProcessEnv): string {
+		const rules = contextFiles(this.o.cwd, agentDir(env), env);
+		const style = env.TA_PROMPT === "v1" || env.TA_PROMPT === "v2" || env.TA_PROMPT === "v3" ? env.TA_PROMPT : "v4";
+		// A tab waiting for its first model (onboarding) names no model in the prompt.
+		const model = this.unconfigured ? undefined : this.modelId;
+		const base = systemPrompt(this.o.cwd, rules, this.skills, style, model, this.o.systemPrompt ? readMaybeFile(this.o.systemPrompt, this.o.cwd) : systemMdBase(this.o.cwd, agentDir(env), isTrusted(this.o.cwd, env)));
+		return withAppended(base, this.o.appendSystemPrompt, this.o.cwd);
+	}
+
+	/** Point the key state at a provider: its literal key now, or its `!command` started in the background. */
+	private primeKey(provId: string): void {
+		const env = this.o.env ?? process.env;
+		const p = this.catalog.providers[provId];
+		(this as { provider: ProviderSpec | undefined }).provider = p;
+		this.apiKeyNow = undefined;
+		this.apiKeyP = undefined;
+		this.keys.delete(provId);
+		if (!p) return;
+		try {
+			this.apiKeyNow = this.o.apiKey && (!this.o.model || !this.o.model.includes("/")) ? this.o.apiKey : quickApiKey(p.apiKey, env);
+		} catch {
+			this.apiKeyNow = undefined;
+		}
+		// Key commands run in the background: never wait for one at a switch.
+		if (this.apiKeyNow === undefined && typeof p.apiKey === "string" && p.apiKey.startsWith("!")) {
+			this.apiKeyP = runKeyCommandAsync(p.apiKey.slice(1).trim()).then((k) => (this.apiKeyNow = k));
+			this.apiKeyP.catch(() => {});
+		}
 	}
 
 	/** A model change the user made (picker, /model, Ctrl+P): plugins hear model_select. */
@@ -1304,6 +1365,53 @@ export class Runtime {
 		this.reloadProvider();
 	}
 
+	/** Placeholder provider for a first run: a model that only explains what to configure. */
+	private installPlaceholder(): { provider: string; spec: ModelSpec } {
+		const id = PLACEHOLDER_PROVIDER;
+		const spec: ModelSpec = { id: "none", name: "no model configured", contextWindow: 1000, maxTokens: 100, reasoning: false };
+		this.catalog.providers[id] = { name: "no model configured", baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "none", models: [spec] };
+		this.models = this.registry(id, spec);
+		this.providerId = id;
+		this.startProvider = id;
+		this.modelId = `${id}/${spec.id}`;
+		return { provider: id, spec };
+	}
+
+	/**
+	 * After /login, /model or a re-read of models.json: if this tab started without a model and one
+	 * is available now, use it (the saved model of the session, the settings default, or the first
+	 * model of the first provider). Returns the chosen ref, or undefined when still nothing.
+	 */
+	private onboardIfPossible(): string | undefined {
+		if (!this.unconfigured) return undefined;
+		delete this.catalog.providers[PLACEHOLDER_PROVIDER];
+		const env = this.o.env ?? process.env;
+		const saved = this.session.settings();
+		const mine = loadUserSettings(env);
+		// Only refs that name a model in models.json (resolveRef is permissive: any word is an alias).
+		const real = (ref: string): boolean => {
+			const i = ref.indexOf("/");
+			const pid = i > 0 && this.catalog.providers[ref.slice(0, i)] ? ref.slice(0, i) : homeProvider();
+			const id = pid === homeProvider() && !ref.startsWith(`${pid}/`) ? ref : ref.slice(pid.length + 1);
+			return this.catalog.providers[pid]?.models.some((m) => m.id === id) ?? false;
+		};
+		const candidates: string[] = [];
+		if (saved.modelId) candidates.push(saved.provider ? `${saved.provider}/${saved.modelId}` : saved.modelId);
+		if (mine.defaultModel) candidates.push(mine.defaultModel);
+		for (const id of Object.keys(this.catalog.providers).sort((a, b) => (a === homeProvider() ? -1 : b === homeProvider() ? 1 : 0))) {
+			for (const m of this.catalog.providers[id].models) candidates.push(refOf(id, m.id));
+		}
+		for (const ref of candidates.filter(real)) {
+			try {
+				this.setModel(ref);
+				this.unconfigured = false;
+				return this.modelId;
+			} catch {}
+		}
+		this.installPlaceholder();
+		return undefined;
+	}
+
 	/** Re-read models.json (models-refresh): new models, base URL, metadata. */
 	reloadProvider(): void {
 		const env = this.o.env ?? process.env;
@@ -1313,6 +1421,7 @@ export class Runtime {
 		this.virtualKeys.clear();
 		this.virtualModelsChanged();
 		(this as { provider: ProviderSpec | undefined }).provider = this.catalog.providers[homeProvider()];
+		if (this.onboardIfPossible()) return;
 		const { provider, spec } = this.resolveRef(this.modelId);
 		this.models = this.registry(provider, spec);
 		const model = this.models.getModel(provider, spec.id);
@@ -1569,6 +1678,7 @@ export class Runtime {
 
 	/** One user prompt, to completion. Returns the final assistant text. */
 	async prompt(text: string, images: Array<{ type: "image"; data: string; mimeType: string }> = []): Promise<string> {
+		if (this.unconfigured) throw new Error(`no model configured: run /login to sign in, or add a provider to ${modelsPath(this.o.env ?? process.env)} (README, First run)`);
 		this.loopGuard.reset();
 		this.reporter.status("working", { msg: this.session.settings().name });
 		await this.maybeCompact();
