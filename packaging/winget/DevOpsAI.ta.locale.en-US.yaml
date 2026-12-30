@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: DevOpsAI.ta
-PackageVersion: 0.9.2
+PackageVersion: 0.9.3
 PackageLocale: en-US
 Publisher: DevOpsAI
 PublisherUrl: https://github.com/dev0psai
