@@ -33,8 +33,12 @@ async function call(cfg: { url: string; key?: string }, path: string, init: Requ
 }
 
 export async function llamaModels(cfg: { url: string; key?: string }): Promise<LlamaModel[]> {
-	const b = (await call(cfg, "/models")) as { data?: LlamaModel[] };
-	return (b.data ?? []).filter((m) => typeof m.id === "string");
+	const b = (await call(cfg, "/models")) as { data?: Array<Partial<LlamaModel> & { id?: unknown }> };
+	// A router (`llama serve`) reports each model's status; a single `llama-server` serves one model
+	// and has no status field: it is loaded by definition.
+	return (b.data ?? [])
+		.filter((m): m is Partial<LlamaModel> & { id: string } => typeof m.id === "string")
+		.map((m) => ({ id: m.id, status: m.status && typeof m.status.value === "string" ? m.status : { value: "loaded" } }));
 }
 
 export const llamaLoad = (cfg: { url: string; key?: string }, model: string) => call(cfg, "/models/load", { method: "POST", body: JSON.stringify({ model }) }, 600_000);

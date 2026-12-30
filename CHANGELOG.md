@@ -24,6 +24,16 @@ Release notes for every version are also on https://github.com/dev0psai/ta/relea
   - Plugins' `ctx.modelRegistry` has `getApiKeyForProvider`, `getProviderAuth`,
     `getRegisteredNativeProvider`.
 
+## 0.9.17
+
+- **llama.cpp provider works with a single `llama-server`** (not only a `llama serve` router): its
+  `/models` has no per-model status, which crashed ta ("Cannot read properties of undefined
+  (reading 'value')"). Such a server's model counts as loaded.
+- `ta --list-models` without models.json also lists a llama.cpp server signed in with
+  `/login llama.cpp`.
+- `docs/FIRST-RUN-TEST.md`: every sign-in (incl. Anthropic and xAI OAuth), every ai-quota lane through
+  the router, and each local server alone.
+
 ## 0.9.16
 
 - Same as 0.9.15 (its release stopped on a Windows-only test path bug; the code is unchanged).

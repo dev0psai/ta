@@ -89,3 +89,37 @@ they need a browser/device-code confirmation by a human. `ta auth list` and the 
 them; the OAuth code path is unchanged.
 
 **Rotate the Gemini key used in this test:** before the fix it was visible in the pane while typing.
+
+## Every provider and local model (0.9.17)
+
+Standalone data folders throughout (`TA_AGENT_DIR`, `TA_CONFIG_DIR` in /tmp), the released CLI.
+
+### Sign-ins
+
+| provider | how | sign-in | prompt |
+|---|---|---|---|
+| anthropic | OAuth, browser (user approved) | ok | ok (`claude-sonnet-4-6`) |
+| xai | OAuth, device code (user approved) | ok | 402 "out of credits": the account has Grok **Build**, which tgr reaches through `grokbuild-proxy`; the xAI API is a separate, unpaid product |
+| google | API key, piped (`--key-stdin`) | ok | ok (`gemini-flash-latest`) |
+| openrouter | API key, piped | ok | ok |
+| minimax | API key, piped | ok | 429, plan limit |
+| opencode-go | API key, piped | ok | 429, monthly limit |
+
+The tgr lanes kept working after the test sign-ins (claude-pro-opus and grok-4.7 answered through tgr).
+
+### Every ai-quota lane, through the router (models.json with one `litellm` provider)
+
+Go, NG, Grok, GLM, Loc, Syn, MM, Gem, CL and `main` answered `ok`; GF (gemini-free) answered 429
+(free-tier quota). Note: the `glm-5.3` alias is served by nanogpt, not OpenCode Go.
+
+### Local models, each server alone
+
+| server | how | result |
+|---|---|---|
+| b550 llama.cpp (`qwen4-35b-a3b`, :8000, key) | models.json, one provider | ok |
+| b550 prefill queue (:4001) | models.json, one provider | ok |
+| Mac Studio MLX (`DeepSeek-V4.1-Flash…`, :8000) | models.json, `thinkingFormat: qwen` | ok |
+| b550 llama.cpp via the built-in `llama.cpp` provider | auth.json as `/login llama.cpp` writes it, no models.json | **failed before 0.9.17** (crash: "reading 'value'"), ok after |
+
+Fixed in 0.9.17: a single `llama-server` (no per-model status, unlike a `llama serve` router)
+crashed the llama.cpp provider; and `ta --list-models` with only auth.json now includes llama.cpp.
