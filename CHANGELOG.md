@@ -2,6 +2,15 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.13
+
+- **First run without a model: the TUI opens (like pi) instead of exiting.** A welcome note points at
+  `/login` and the models.json path; the footer says "no model configured"; a typed message is held
+  with the explanation instead of being sent. `/login` or a models.json added while the tab is open
+  is picked up by `/model` (`model main (ready)`) — no restart. Headless `-p` keeps the clear error.
+  The placeholder model never reaches the session, and the first prompt does not mention it.
+- Docs: `docs/FIRST-RUN-TEST.md` records the flow.
+
 ## 0.9.12
 
 - **First-run fixes (found by installing ta clean and adding one provider at a time):**

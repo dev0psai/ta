@@ -11,7 +11,7 @@ settings, no plugins, no Hindsight, no inherited `TA_*`), `HOME` real so key com
 | `ta --version` | `ta 0.9.11` | same |
 | `ta -p "reply ok"` | clear message, exit 1 | clearer: names the models.json path, points at `ta auth login <provider>` |
 | `ta --list-models` | `ENOENT … models.json` and "this looks like a bug in ta" | "no models.json at …; add a provider … or `ta auth login`", exit 1 |
-| `ta` (TUI) | exits 1 with the same message | same (onboarding inside the TUI is still on the wish list) |
+| `ta` (TUI) | exits 1 with the same message | opens: a "Welcome to ta" note with `/login` and the models.json path, footer `no model configured`, prompts held until a model exists |
 | `ta auth list` | lists providers, nobody signed in | same |
 
 ## One provider per config (`models.json` with only that provider)
@@ -48,6 +48,13 @@ prefix (`-m main`, not `-m bifrost/main`) because the only provider becomes the 
 4. **`ta` with no model** said "add `litellm`" even for people who would use `anthropic` or a local
    server; it now names the models.json path and `ta auth login <provider>`.
 
-Known gaps (not fixed here): no provider yet means the TUI exits with a message instead of opening
-and offering `/login` (pi prints a warning and stays open); `ds4-macstudio` and the four quota-limited
-providers need their accounts/servers, not ta changes.
+## 0.9.13: onboarding in the TUI
+
+With no model at all, `ta` now opens instead of exiting: a welcome block says to `/login` or add a
+provider to models.json, the footer reads `no model configured`, and a typed message is held (with
+the explanation) rather than sent. As soon as a provider exists — signed in via `/login`, or a
+models.json pasted in — `/model` picks it up without a restart (`model main (ready)`), and the next
+message goes to it. Checked live: empty config → welcome; add models.json → `/model` → `main`; then
+"say ok" answered `ok`. Headless (`-p`) still fails with the clear "no model available" message.
+
+`ds4-macstudio` and the four quota-limited providers need their accounts/servers, not ta changes.
