@@ -134,7 +134,7 @@ test("headless without a model keeps the clear error (no onboarding state)", asy
 	);
 });
 
-test("onboarding picks the provider's -latest alias, else its newest plain chat model", async () => {
+test("onboarding with a models.json provider starts on its first listed model (the user's order)", async () => {
 	const root = mkdtempSync(join(tmpdir(), "ta-pick-"));
 	const agent = join(root, "agent");
 	mkdirSync(agent, { recursive: true });
@@ -147,14 +147,14 @@ test("onboarding picks the provider's -latest alias, else its newest plain chat 
 		);
 		rt.reloadProvider();
 		assert.equal(rt.unconfigured, false);
-		assert.equal(rt.modelId, "gemini-flash-latest", "the provider's -latest alias wins");
-		// Without a -latest alias: the newest plain chat model.
+		assert.equal(rt.modelId, "deep-research-max-preview-04-2026", "first listed: the user ordered the file");
+		// A "main" alias wins over list order.
 		writeFileSync(
 			join(agent, "models.json"),
-			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "gemini-4-hydrogen" }] } } }),
+			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "main" }] } } }),
 		);
 		const rt2 = await Runtime.create({ cwd: root, noSession: true, noMcp: true, mode: "tui", env, allowUnconfigured: true, log: () => {} });
-		assert.equal(rt2.modelId, "gemini-4-hydrogen", "newest version first");
+		assert.equal(rt2.modelId, "main", "main alias first");
 	} finally {
 		setHomeProvider(undefined);
 	}
@@ -185,4 +185,13 @@ test("default model of a signed-in provider: its known default (pi's table), els
 	// The known default is gone from the catalog: fall back to the ranking (no router meta-aliases).
 	assert.equal(defaultModelFor("openrouter", ["~anthropic/claude-fable-latest", "openrouter/auto", "mistralai/mistral-small-2603"]), "mistralai/mistral-small-2603");
 	assert.equal(defaultModelFor("someone-new", ["x-preview", "x-2", "x-3"]), "x-3");
+});
+
+test("models.json providers start on main, else the first model listed (user's order)", async () => {
+	const { defaultModelFor } = await import("../src/run.ts");
+	assert.equal(defaultModelFor("litellm", ["gemini-2.5-flash", "main", "glm-5.4"], true), "main");
+	assert.equal(defaultModelFor("bifrost", ["main", "glm-5.4"], true), "main");
+	assert.equal(defaultModelFor("nanogpt", ["deepseek/deepseek-v4.1-flash-1017", "z-ai/glm-5.3"], true), "deepseek/deepseek-v4.1-flash-1017");
+	// Signed-in (pi-ai catalog): known default / ranking, not catalog order.
+	assert.equal(defaultModelFor("google", ["deep-research-max-preview-04-2026", "gemini-4-argon"], false), "gemini-4-argon");
 });

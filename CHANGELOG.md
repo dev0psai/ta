@@ -2,6 +2,17 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.22
+
+- **Default model of a models.json provider:** its `main` alias (LiteLLM/Bifrost convention),
+  else the first model listed, the order you wrote. 0.9.16–0.9.21 picked the newest version name
+  (`glm-5.4` on a LiteLLM setup instead of `main`). Signed-in providers keep pi's per-provider
+  default, then the ranking.
+- **models.json `thinkingLevelMap`** is honoured (as in pi): `null` removes a level from
+  `/thinking`. A model that cannot turn thinking off (`"off": null`, e.g. MiniMax-M4, whose API
+  answers 400 to thinking disabled) gets its lowest supported level instead, with a one-line note.
+- `scripts/winget-bump.mjs X.Y.Z`: points `packaging/winget` at a release (version, URL, SHA256).
+
 ## 0.9.21
 
 Found by testing every provider as the only one configured (default model, a tool task, an image,

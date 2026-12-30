@@ -23,6 +23,8 @@ export interface ModelSpec {
 	maxTokens?: number;
 	reasoning?: boolean;
 	input?: Array<"text" | "image">;
+	/** pi's per-level map: null removes a level from /thinking; a string is the value sent. */
+	thinkingLevelMap?: Partial<Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", string | null>>;
 }
 
 export interface ProviderSpec {

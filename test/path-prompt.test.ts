@@ -72,3 +72,36 @@ test("a text-only model gets no image (and says so) instead of the model hunting
 		server.close();
 	}
 });
+
+test("thinking off on a model that cannot turn it off sends its lowest level instead", async () => {
+	const { createServer } = await import("node:http");
+	const { Runtime } = await import("../src/run.ts");
+	let seen: Record<string, unknown> = {};
+	const server = createServer((req, res) => {
+		let raw = "";
+		req.on("data", (c) => (raw += c));
+		req.on("end", () => {
+			seen = JSON.parse(raw);
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] });
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	const port = (server.address() as { port: number }).port;
+	const dir = mkdtempSync(join(tmpdir(), "ta-mustthink-"));
+	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "x", models: [{ id: "must-think", reasoning: true, thinkingLevelMap: { off: null, minimal: null }, contextWindow: 9000, maxTokens: 100 }] } } }));
+	const old = process.stderr.write;
+	try {
+		process.stderr.write = (() => true) as never;
+		const rt = new Runtime({ cwd: dir, model: "must-think", thinking: "off", yes: true, env: { TA_AGENT_DIR: dir, TA_CONFIG_DIR: join(dir, "cfg"), TA_HINDSIGHT: "0", TA_PLUGINS: "" } as NodeJS.ProcessEnv, log: () => {} });
+		assert.deepEqual(rt.thinkingLevels().slice(0, 1), ["low"]);
+		await rt.prompt("hi");
+		assert.equal(seen.reasoning_effort, "low");
+	} finally {
+		process.stderr.write = old;
+		server.close();
+	}
+});

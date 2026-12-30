@@ -21,6 +21,9 @@ export function toModel(p: ProviderSpec, spec: ModelSpec, providerId = homeProvi
 		cost: (spec as { cost?: unknown }).cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: spec.contextWindow ?? 131_072,
 		maxTokens: spec.maxTokens ?? 16_384,
+		// pi's models.json "thinkingLevelMap": which /thinking levels exist (null = not offered,
+		// e.g. "off": null for a model that must think) and the value sent for each.
+		...((spec as { thinkingLevelMap?: object }).thinkingLevelMap ? { thinkingLevelMap: (spec as { thinkingLevelMap?: object }).thinkingLevelMap } : {}),
 		// LiteLLM and most OpenAI-compatible routers reject `store`; models.json compat wins.
 		...(api === "openai-completions" ? { compat: { supportsStore: false, ...(p.compat ?? {}), ...((spec as { compat?: object }).compat ?? {}) } } : (p.compat ? { compat: p.compat } : {})),
 	} as Model<"openai-completions">;
