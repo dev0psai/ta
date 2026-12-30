@@ -1,10 +1,10 @@
 // pi-ai Model + Models registry for the providers in models.json.
 
-import { createModels, createProvider, type CredentialStore, type Model } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Api, type Credential, type CredentialStore, type Model, type Provider, type ProviderAuth, type ProviderAuthInteraction, type ProviderStreams } from "@earendil-works/pi-ai";
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { type Catalog, homeProvider, type ModelSpec, type ProviderSpec } from "./config.ts";
+import { type Catalog, homeProvider, type ModelSpec, type ProviderSpec, SUPPORTED_APIS } from "./config.ts";
 
 const apis = { "openai-completions": openAICompletionsApi, "anthropic-messages": anthropicMessagesApi, "google-generative-ai": googleGenerativeAIApi } as const;
 
@@ -27,6 +27,133 @@ export function toModel(p: ProviderSpec, spec: ModelSpec, providerId = homeProvi
 }
 
 /**
+ * An extension provider (pi.registerProvider) in pi's own terms: its transport for an api only
+ * it knows, its sign-in flow, and a ready pi-ai Provider object for the plugins that build one
+ * with createProvider (cursor, gemini-app). kiro registers config-style with streamSimple.
+ */
+export interface PluginProvider {
+	provider?: Provider;
+	api?: string;
+	stream?: ProviderStreams["stream"];
+	streamSimple?: ProviderStreams["streamSimple"];
+	auth?: ProviderAuth;
+	filterModels?: (models: readonly Model<Api>[], credential: Credential | undefined) => readonly Model<Api>[];
+}
+
+/**
+ * pi.registerProvider argument with a transport or a sign-in of its own -> a catalog provider.
+ * undefined when the registration is plain models.json style (api ta bundles, key in apiKey).
+ * The pieces are rebuilt on every registry (buildRegistry below), so a re-registration after
+ * /reload picks up the newest plugin.
+ * Native pi-ai Provider objects (getModels + auth + streamSimple) are used as they are: cursor
+ * keeps per-session state on its own stream function.
+ */
+export function pluginSpec(id: string, p: Record<string, unknown>): ProviderSpec | undefined {
+	const given = (Array.isArray(p.models) ? p.models : []) as Array<Record<string, unknown>>;
+	const models = given.map((m) => ({ ...m, id: String(m.id) })) as ProviderSpec["models"];
+	const native = typeof p.getModels === "function" && typeof p.streamSimple === "function" && p.auth && typeof p.auth === "object";
+	const own = native || typeof p.streamSimple === "function" || (p.oauth && typeof p.oauth === "object");
+	if (!own) return undefined;
+	const api = String(p.api ?? ((native ? (p.getModels as () => Array<{ api?: string }>)()[0]?.api : undefined) ?? "openai-completions"));
+	if (native) {
+		const provider = p as unknown as Provider;
+		const fromProvider = (provider.getModels?.() ?? []) as unknown as ProviderSpec["models"];
+		return { baseUrl: String(p.baseUrl ?? ""), api, name: p.name as string | undefined, models: models.length ? models : fromProvider, plugin: { provider } };
+	}
+	// As pi 1.12 requires: an own transport needs its own api name.
+	if (typeof p.streamSimple === "function" && !p.api) throw new Error(`pi.registerProvider: provider ${id}: "api" is required when registering streamSimple`);
+	if (typeof p.streamSimple !== "function" && !(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} needs the extension's streamSimple`);
+	const plugin: PluginProvider = { api, auth: pluginAuth(id, p) };
+	if (typeof p.streamSimple === "function") {
+		// A credential-specific model (kiro's region and profile ARN) is applied per request,
+		// which is what pi's oauth.modifyModels does for the whole list.
+		const simple = p.streamSimple as PluginProvider["streamSimple"];
+		const full = (p.stream as PluginProvider["stream"]) ?? (simple as unknown as PluginProvider["stream"]);
+		plugin.streamSimple = withCredentialModels(p, simple)!;
+		plugin.stream = withCredentialModels(p, full as unknown as PluginProvider["streamSimple"])! as unknown as PluginProvider["stream"];
+	}
+	return { baseUrl: String(p.baseUrl ?? ""), api, apiKey: p.apiKey as string | undefined, name: p.name as string | undefined, headers: p.headers as Record<string, string> | undefined, compat: p.compat as Record<string, unknown> | undefined, models, plugin: plugin as unknown as Record<string, unknown> };
+}
+
+/** pi's provider config oauth -> pi-ai's OAuthAuth (login, token refresh, request auth). */
+function pluginAuth(id: string, p: Record<string, unknown>): ProviderAuth {
+	const oauth = p.oauth as
+		| {
+				name?: string;
+				isSubscription?: boolean;
+				login?: (callbacks: Record<string, unknown>) => Promise<Record<string, unknown>>;
+				refreshToken?: (credential: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>;
+				getApiKey?: (credential: Record<string, unknown>) => string;
+		  }
+		| undefined;
+	const apiKey = p.apiKey as string | undefined;
+	const apiKeyAuth = {
+		name: p.name ? String(p.name) : id,
+		login: async (interaction: ProviderAuthInteraction) => ({ type: "api_key" as const, key: await interaction.prompt({ type: "secret", message: "Enter API key" }) }),
+		resolve: async () =>
+			apiKey && !apiKey.startsWith("$")
+				? { auth: { apiKey }, source: "configured API key" }
+				: apiKey
+					? { auth: { apiKey: (process.env[apiKey.slice(1)] ?? "") as string }, source: apiKey }
+					: undefined,
+	};
+	if (!oauth || typeof oauth.login !== "function") return { apiKey: apiKeyAuth };
+	return {
+		apiKey: apiKeyAuth,
+		oauth: {
+			name: oauth.name ?? id,
+			...(oauth.isSubscription !== undefined ? { isSubscription: oauth.isSubscription } : {}),
+			login: async (interaction: Record<string, unknown>) => ({ ...(await oauth.login!(interaction)), type: "oauth" }),
+			refresh: async (credential: Record<string, unknown>, signal: AbortSignal) => ({
+				...(!oauth.refreshToken ? credential : await oauth.refreshToken(credential, signal)),
+				type: "oauth",
+			}),
+			toAuth: async (credential: Record<string, unknown>) => ({ apiKey: oauth.getApiKey ? oauth.getApiKey(credential) : String(credential.access ?? "") }),
+		} as never,
+	};
+}
+
+/** oauth.modifyModels for the model this request picked (kiro: baseUrl/region/profile per credential). */
+function withCredentialModels(p: Record<string, unknown>, fn: PluginProvider["streamSimple"]) {
+	if (!fn) return fn;
+	const modify = (p.oauth as { modifyModels?: (models: unknown[], credential: unknown) => unknown[] } | undefined)?.modifyModels;
+	if (typeof modify !== "function") return fn;
+	return ((model: never, context: never, options?: { apiKey?: string }) => {
+		let picked: unknown = model;
+		try {
+			const list = modify([model], { type: "oauth", access: options?.apiKey }) as Array<{ id?: string }>;
+			picked = list.find((m) => m.id === (model as unknown as { id?: string }).id) ?? model;
+		} catch {
+			picked = model;
+		}
+		return fn(picked as never, context, options);
+	}) as PluginProvider["streamSimple"];
+}
+
+/**
+ * One extension provider as a pi-ai provider. The api says nothing to pi-ai, so the plugin's own
+ * streamSimple is the only way to reach it (as pi's provider-composer does). Models keep the
+ * fields the plugin put on them (kiroRegion, kiroProfileArn): its transport reads them.
+ */
+export function pluginProvider(id: string, p: ProviderSpec) {
+	const plugin = p.plugin as PluginProvider;
+	if (plugin.provider) return plugin.provider;
+	const api = plugin.api ?? p.api ?? "openai-completions";
+	const streams = { stream: (plugin.stream ?? plugin.streamSimple)!, streamSimple: plugin.streamSimple! };
+	return createProvider({
+		id,
+		name: p.name ?? id,
+		baseUrl: p.baseUrl,
+		...(p.headers ? { headers: p.headers } : {}),
+		// Sign-in and token refresh belong to the plugin; auth.json is the store.
+		auth: plugin.auth ?? ({ apiKey: { name: p.name ?? id, resolve: async () => undefined } } as never),
+		models: p.models.map((s) => ({ ...(s as object), ...toModel(p, s, id), api })) as never,
+		api: streams as never,
+		...(plugin.filterModels ? { filterModels: plugin.filterModels as never } : {}),
+	});
+}
+
+/**
  * Registry with every provider of the catalog. Keys are fetched on first use
  * per provider (keyFor), so a slow or broken key command only matters when
  * that provider is picked. `extra` adds models models.json does not list
@@ -38,6 +165,11 @@ export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string
 		// pi-ai's own provider (OAuth refresh, its API): used as is; credentials come from auth.json.
 		if (p.builtin) {
 			models.setProvider(p.builtin as never);
+			continue;
+		}
+		// An extension's provider brings its own api and sign-in.
+		if (p.plugin) {
+			models.setProvider(pluginProvider(id, p) as never);
 			continue;
 		}
 		const specs = [...p.models];
