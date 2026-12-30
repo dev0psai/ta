@@ -172,7 +172,9 @@ name (`-m main`), and its web tools go through that router's search endpoints:
 
 `apiKey` is a literal, the name of an environment variable, or `!command` whose stdout is the
 key. Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
-`provider/model`. `TA_MODELS` points ta at a different file.
+`provider/model`. `TA_MODELS` points ta at a different file. A file with no `litellm` provider is
+fine: its first provider becomes the home provider (bare names), so a single local server or a
+single cloud provider is a complete setup.
 
 **Home provider:** bare aliases (`main`) belong to one provider, `litellm` by default; every other
 provider keeps its `provider/model` name (`bifrost/main`), and `/model` shows which provider each

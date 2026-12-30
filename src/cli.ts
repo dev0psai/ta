@@ -137,7 +137,13 @@ function exportFile(file: string, output?: string): number {
 
 /** --list-models [search]: every usable provider in models.json, plus what the LiteLLM proxy serves. */
 async function listModels(search: string | true): Promise<number> {
-	const cat = loadCatalog(modelsPath(process.env));
+	const path = modelsPath(process.env);
+	if (!existsSync(path)) {
+		// First run on a clean machine: no file is normal, not an error to diagnose.
+		process.stdout.write(`no models.json at ${path}\nadd a provider to it (README, "First run"), or sign in with:\n  ta auth login            (lists the providers)\n  ta auth login <provider>  e.g. anthropic, openai-codex, google\n`);
+		return 1;
+	}
+	const cat = loadCatalog(path);
 	const q = search === true ? "" : search.toLowerCase();
 	const match = (ref: string) => !q || ref.toLowerCase().includes(q);
 	for (const [id, p] of Object.entries(cat.providers)) {

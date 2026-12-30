@@ -1,0 +1,95 @@
+// First run on a clean machine: a models.json with one provider (not litellm), no inherited
+// settings, and a prompt. This is what a new user does after adding a provider.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { homeProvider, loadCatalog, refOf, setHomeProvider } from "../src/config.ts";
+import { isStrangeError } from "../src/bugreport.ts";
+import { Runtime } from "../src/run.ts";
+
+let server: Server;
+let calls = 0;
+before(async () => {
+	server = createServer((req, res) => {
+		req.on("data", () => {});
+		req.on("end", () => {
+			calls++;
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] });
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } });
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+});
+after(() => server.close());
+
+function cleanHome(provider: Record<string, unknown>, name = "mine") {
+	const root = mkdtempSync(join(tmpdir(), "ta-firstuse-"));
+	const agent = join(root, "agent");
+	const cfg = join(root, "cfg");
+	mkdirSync(agent, { recursive: true });
+	mkdirSync(cfg, { recursive: true });
+	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { [name]: provider } }));
+	return { agent, cfg, env: { TA_AGENT_DIR: agent, TA_CONFIG_DIR: cfg } as NodeJS.ProcessEnv };
+}
+
+test("first run: one non-litellm provider is enough; it becomes the home provider", async () => {
+	const port = (server.address() as AddressInfo).port;
+	const { agent, env } = cleanHome({
+		baseUrl: `http://127.0.0.1:${port}/v1`,
+		api: "openai-completions",
+		apiKey: "test",
+		compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
+		models: [{ id: "chat", contextWindow: 100_000, maxTokens: 1000 }],
+	});
+	try {
+		const cat = loadCatalog(join(agent, "models.json"), env);
+		assert.deepEqual(Object.keys(cat.providers), ["mine"]);
+		assert.equal(homeProvider(), "mine", "no litellm: the only provider is home");
+		assert.equal(refOf("mine", "chat"), "chat", "its models are typed without a prefix");
+		calls = 0;
+		const rt = new Runtime({ cwd: agent, model: "chat", yes: true, env, log: () => {} });
+		assert.equal(await rt.prompt("say ok"), "ok");
+		assert.equal(calls, 1);
+	} finally {
+		setHomeProvider(undefined);
+	}
+});
+
+test("first run: a broken or empty models.json explains what to do (and is not called a bug)", () => {
+	const bad = mkdtempSync(join(tmpdir(), "ta-bad-"));
+	mkdirSync(join(bad, "agent"), { recursive: true });
+	const p = join(bad, "agent", "models.json");
+	const messages: string[] = [];
+	writeFileSync(p, "{}");
+	try {
+		loadCatalog(p, { TA_AGENT_DIR: join(bad, "agent") } as NodeJS.ProcessEnv);
+	} catch (e) {
+		messages.push((e as Error).message);
+	}
+	writeFileSync(p, '{"providers":{bad}}');
+	try {
+		loadCatalog(p, { TA_AGENT_DIR: join(bad, "agent") } as NodeJS.ProcessEnv);
+	} catch (e) {
+		messages.push((e as Error).message);
+	}
+	writeFileSync(p, '{"providers":{"x":{"api":"openai-completions","models":[{"id":"a"}]}}}');
+	try {
+		loadCatalog(p, { TA_AGENT_DIR: join(bad, "agent") } as NodeJS.ProcessEnv);
+	} catch (e) {
+		messages.push((e as Error).message);
+	}
+	const all = messages.join("\n");
+	assert.match(all, /no providers defined/);
+	assert.match(all, /invalid JSON/);
+	assert.match(all, /no usable provider \(x: no baseUrl\)/);
+	assert.ok(!/provider "litellm" not found/.test(all), `unhelpful first-run error: ${all}`);
+	for (const m of messages) assert.equal(isStrangeError(m), false, `config error called a ta bug: ${m}`);
+});

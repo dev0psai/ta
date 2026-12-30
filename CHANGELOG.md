@@ -2,6 +2,20 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.12
+
+- **First-run fixes (found by installing ta clean and adding one provider at a time):**
+  - a `models.json` without `litellm` now starts (its first provider becomes the home provider)
+    instead of failing with `provider "litellm" not found`;
+  - an empty, invalid or unusable `models.json` gets a message naming the file and the fix, and is
+    no longer reported as "this looks like a bug in ta";
+  - `ta --list-models` with no config explains how to add a provider or sign in, instead of an
+    `ENOENT`;
+  - "no model available" names the models.json path and `ta auth login <provider>`.
+- `docs/FIRST-RUN-TEST.md`: the test matrix (one provider per config: litellm, bifrost, tgr,
+  nanogpt, openrouter, gemini-studio answered; ds4-macstudio, synthetic, opencode-go, dashscope,
+  minimax were down or over quota).
+
 ## 0.9.11
 
 - **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (x670:
