@@ -1,6 +1,6 @@
 {
   "name": "ta",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "ta: a coding agent for the terminal: small requests, any model provider, extensions, MCP, loop guard",
   "keywords": [
     "ai",

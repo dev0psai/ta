@@ -325,9 +325,16 @@ installer and the Homebrew formula. See `packaging/README.md`.
 
 ## Docs
 
+- [docs/DESIGN.md](docs/DESIGN.md) — why ta is built the way it is (small requests, loop guard, no
+  dialogs unless asked, local-first routing).
+- [docs/COOKBOOK.md](docs/COOKBOOK.md) — recipes: local llama.cpp model, LiteLLM aliases, switching
+  model mid-answer, a twenty-line extension, running inside tsm.
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — what is public API, what may change, how
   deprecation works, and the tests that pin it (`test/surface.test.ts`).
 - [docs/MIGRATION.md](docs/MIGRATION.md) — moving from `tim-agent` and from older ta releases.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — what a tab costs (memory, start-up) and how it was
+  measured.
+- [docs/ROADMAP-1.0.md](docs/ROADMAP-1.0.md) — what 1.0 needs before it is promised.
 - [CHANGELOG.md](CHANGELOG.md) — what changed in each release.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — setting up, tests, pull requests.
 
