@@ -179,8 +179,14 @@ export const PROVIDER_DEFAULT_MODEL: Record<string, string> = {
 	"xiaomi-token-plan-sgp": "mimo-v2.6-pro",
 };
 
-/** The default model of a provider: its known default when available, else the best-ranked one. */
-export function defaultModelFor(provider: string, ids: string[]): string | undefined {
+/**
+ * The default model of a provider. A provider the user listed in models.json starts on its "main"
+ * alias (the LiteLLM/Bifrost convention), else the first model listed: the user ordered that list.
+ * A signed-in provider (catalog from pi-ai) starts on its known default, else the best-ranked one.
+ */
+export function defaultModelFor(provider: string, ids: string[], listed = false): string | undefined {
+	if (ids.includes("main")) return "main";
+	if (listed) return ids[0];
 	const known = PROVIDER_DEFAULT_MODEL[provider];
 	if (known && ids.includes(known)) return known;
 	return rankModels(ids)[0];
@@ -312,7 +318,7 @@ export class Runtime {
 		// one-provider file may call it anything), else the first signed-in pi-ai provider.
 		const homeFirst = (() => {
 			const p = this.catalog.providers[homeProvider()];
-			const id = p ? rankModels(p.models.map((m) => m.id))[0] : undefined;
+			const id = p ? defaultModelFor(homeProvider(), p.models.map((m) => m.id), !p.builtin) : undefined;
 			return id ? refOf(homeProvider(), id) : undefined;
 		})();
 		let provId: string;
@@ -398,6 +404,15 @@ export class Runtime {
 				const hooks = this.providerHooks();
 				for (const [k, v] of Object.entries(hooks)) if (o2[k] === undefined) o2[k] = v;
 				this.warnThinking(m as never);
+				// A model that cannot think "off" (MiniMax-M4: thinkingLevelMap.off = null; the API
+				// answers 400 to thinking disabled): send its lowest supported level instead.
+				if (!o2.reasoning && (m as { reasoning?: boolean }).reasoning) {
+					const levels = getSupportedThinkingLevels(m as never) as Level[];
+					if (levels.length && !levels.includes("off")) {
+						o2.reasoning = levels[0];
+						this.noteOnce(`${m.provider}/${m.id}:off`, `${m.provider}/${m.id} cannot turn thinking off; using "${levels[0]}"`);
+					}
+				}
 				return this.models.streamSimple(m, c, o2 as never);
 			},
 			sessionId: this.session.id,
@@ -1118,6 +1133,14 @@ export class Runtime {
 	}
 	/** Set by the UI to show the warning in the transcript; headless runs print it to stderr. */
 	thinkingNotice?: (msg: string) => void;
+	/** A notice shown once per key per runtime (same channel as the thinking warning). */
+	private noteOnce(key: string, msg: string): void {
+		if (this.thinkingWarned.has(key)) return;
+		this.thinkingWarned.add(key);
+		this.o.log?.(msg);
+		if (this.thinkingNotice) this.thinkingNotice(msg);
+		else process.stderr.write(`ta: ${msg}\n`);
+	}
 
 	setThinking(level: string): void {
 		if (!LEVELS.includes(level as Level)) throw new Error(`thinking level must be one of ${LEVELS.join(", ")}`);
@@ -1490,10 +1513,11 @@ export class Runtime {
 		const candidates: string[] = [];
 		if (saved.modelId) candidates.push(saved.provider ? `${saved.provider}/${saved.modelId}` : saved.modelId);
 		if (mine.defaultModel) candidates.push(mine.defaultModel);
-		// No saved/default model: the provider's "-latest" alias, else its newest plain chat model (see rankModels).
+		// No saved/default model: models.json providers start on "main" / their first listed model,
+		// signed-in ones on their known default, else the "-latest" alias / newest chat model (rankModels).
 		for (const id of Object.keys(this.catalog.providers).sort((a, b) => (a === homeProvider() ? -1 : b === homeProvider() ? 1 : 0))) {
 			const ids = this.catalog.providers[id].models.map((x) => x.id);
-			const first = defaultModelFor(id, ids);
+			const first = defaultModelFor(id, ids, !this.catalog.providers[id].builtin);
 			for (const m of first ? [first, ...rankModels(ids).filter((x) => x !== first)] : rankModels(ids)) candidates.push(refOf(id, m));
 		}
 		for (const ref of candidates.filter(real)) {
@@ -2178,7 +2202,7 @@ function firstBuiltinModel(cat: Catalog, env: NodeJS.ProcessEnv = process.env): 
 	// Same choice as onboarding (rankModels): the "-latest" alias, else the newest plain chat model,
 	// not whatever sorts first in the catalog (google: deep-research-max-preview; openrouter:
 	// a routing alias to a premium model).
-	const first = id ? defaultModelFor(id, cat.providers[id]!.models.map((m) => m.id)) : undefined;
+	const first = id ? defaultModelFor(id, cat.providers[id]!.models.map((m) => m.id), !cat.providers[id]!.builtin) : undefined;
 	if (!id || !first) throw new Error(`no model available: add a provider to ${modelsPath(env)} (README, First run), or sign in with \`ta auth login <provider>\``);
 	return refOf(id, first);
 }

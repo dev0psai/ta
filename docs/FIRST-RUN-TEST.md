@@ -131,7 +131,7 @@ hello.txt, cat it), an image (`@red.png`), thinking `off` and `high`.
 
 | provider | default model | tools | image | thinking off / high |
 |---|---|---|---|---|
-| litellm, bifrost, tgr, litellm-away, bifrost-away | glm-5.4 | ok | ok | ok / ok |
+| litellm, bifrost, tgr, litellm-away, bifrost-away | glm-5.4 (0.9.22: `main`) | ok | ok | ok / ok |
 | synthetic | syn:large:text | ok | ok | ok / ok |
 | openrouter (models.json) | moonshotai/kimi-k2.6 | ok | ok | ok / ok |
 | openrouter (sign-in) | moonshotai/kimi-k2.7-code | ok | ok | ok / ok |
@@ -147,4 +147,4 @@ x670 (Windows), litellm and bifrost alone: default prompt ok, tool task wrote an
 
 Config issues found (models.json, not ta): `nanogpt/z-ai/glm-5.3` is listed with image input but
 the provider rejects images; x670's `litellm/glm-5.4` is `input: ["text"]` while the Mac's says
-`["text","image"]`. MiniMax-M4 refuses thinking `off`; pick `low` for it.
+`["text","image"]`. MiniMax-M4 refuses thinking `off`; since 0.9.22 `"thinkingLevelMap": {"off": null, "minimal": null}` on the model makes ta send `low` instead. All three fixed in the local models.json files (Mac, x670).
