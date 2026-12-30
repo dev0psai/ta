@@ -503,8 +503,33 @@ async function main(argv: string[]): Promise<number> {
 				process.stdout.write((await a.logoutProvider(id)) ? `${id}: signed out\n` : `${id}: nothing stored\n`);
 				return 0;
 			}
+			if (verb === "login" && id && argv.includes("--key-stdin")) {
+				// Scripts and secret managers: `pi-secret google | ta auth login google --key-stdin`.
+				// The key is read from stdin (never an argument, so it is not in ps or shell history).
+				const chunks: Buffer[] = [];
+				for await (const c of process.stdin) chunks.push(c as Buffer);
+				const key = Buffer.concat(chunks).toString("utf8").trim();
+				if (!key) throw new Error("--key-stdin: no key on stdin");
+				const name = await a.loginProvider(
+					id,
+					{
+						say: () => {},
+						ask: async (_m, secret) => {
+							if (!secret) throw new Error(`--key-stdin: this provider asks more than an API key; run \`ta auth login ${id}\` in a terminal`);
+							return key;
+						},
+						choose: async () => {
+							throw new Error(`--key-stdin: this provider needs a choice; run \`ta auth login ${id}\` in a terminal`);
+						},
+						open: () => {},
+					},
+					{ apiKey: true },
+				);
+				process.stdout.write(`${name}: signed in (${a.authPath()})\n`);
+				return 0;
+			}
 			if (verb === "login" && id) {
-				if (!process.stdin.isTTY) throw new Error("login needs an interactive terminal");
+				if (!process.stdin.isTTY) throw new Error("login needs an interactive terminal (or pipe a key: ta auth login <provider> --key-stdin)");
 				{
 					const name = await a.loginProvider(id, {
 						say: (t) => process.stdout.write(`${t}\n`),
@@ -525,7 +550,7 @@ async function main(argv: string[]): Promise<number> {
 				return 0;
 			}
 			const list = await a.loginChoices();
-			process.stdout.write(`${list.map((p) => `${p.signedIn ? "●" : "○"} ${p.id.padEnd(28)} ${p.name}${p.signedIn ? ` (${p.signedIn})` : ""}`).join("\n")}\n\nusage: ta auth login <provider> [--api-key] [--no-browser] | logout <provider>\n`);
+			process.stdout.write(`${list.map((p) => `${p.signedIn ? "●" : "○"} ${p.id.padEnd(28)} ${p.name}${p.signedIn ? ` (${p.signedIn})` : ""}`).join("\n")}\n\nusage: ta auth login <provider> [--api-key] [--no-browser] [--key-stdin] | logout <provider>\n`);
 			return 0;
 		} catch (e) {
 			process.stderr.write(red(`ta auth: ${(e as Error).message}\n`));

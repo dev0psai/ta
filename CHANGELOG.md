@@ -2,6 +2,19 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.15
+
+- **`ta auth login <provider> --key-stdin`:** sign in from a pipe, e.g.
+  `pi-secret google | ta auth login google --key-stdin`. The key never appears as an argument (so
+  not in `ps` or shell history) and is not printed. Providers that ask more than a key say to run
+  the interactive login instead.
+- **First-run model choice:** a provider's own `-latest` alias first (it follows the provider's
+  current model; a pinned version like `gemini-2.5-flash` was retired by Google while still in the
+  catalog), else its newest plain chat model, skipping research/embedding/image/preview variants.
+- Tests no longer read the user's `~/.config/ta` (an own `homeProvider` made two tests fail).
+- Login matrix (standalone data folder, keys piped from OpenBao): Google, OpenRouter signed in and
+  answered; MiniMax and OpenCode Go signed in, then 429 (plan limits reached).
+
 ## 0.9.14
 
 - **Login flows (found by testing `auth login` / `/login` with a real key):**
