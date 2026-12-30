@@ -257,7 +257,7 @@ On a terminal, `ta` opens its full-screen interface; pipes, and `TA_UI=plain`, k
 | `/copy` | copy the last answer (pbcopy / wl-copy / xclip / clip, else OSC 52) |
 | `/export [path]` | save the active branch as HTML (default `./ta-<id>.html`) or the raw `.jsonl` |
 | `/share` | upload the HTML as a secret GitHub gist (needs `gh`) |
-| `/bug [text]` | open a public GitHub issue with your text, the version and platform; shows it and asks first (needs `gh`) |
+| `/bug [text]` | a bug report as a public GitHub issue (needs `gh`), or a saved file without it: your text plus version, platform, model, plugins, the last error and the last messages, all redacted; shows the report and asks before posting. ta suggests `/bug` once when an error looks like a ta bug (5xx, missing module, TypeError, anything unrecognised) |
 | `/reload` | re-read rules files (changed ones are added as a system update), skills, templates, plugins, MCP servers |
 | `/mcp [on\|off\|reconnect <name>]` | MCP servers from `mcp.json`: status, turn off/on (saved for ta only), reconnect |
 | `/trust [off]` | load this folder's `.ta/` (or `.pi/`) prompts and `mcp.json` |

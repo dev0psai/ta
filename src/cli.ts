@@ -17,7 +17,7 @@ import { type Args as BaseArgs, HELP, parseArgs } from "./args.ts";
 type Args = BaseArgs & { sessionStore?: SessionStore };
 import { Runtime } from "./run.ts";
 import { runTui } from "./tui.ts";
-import { watchUpdates } from "./update.ts";
+import { REPO, watchUpdates } from "./update.ts";
 import { expandAttachments } from "./attach.ts";
 import { listSessions } from "./commands.ts";
 import { agentDir, loadCatalog, modelsPath, piSettings, refOf, sessionsRoot } from "./config.ts";
@@ -26,6 +26,7 @@ import { cwdDirName, findSessionFile, SessionStore } from "./session.ts";
 import { jsonlWriter, machineHooks, rpcCommand } from "./rpc.ts";
 import * as pkgs from "./packages.ts";
 import { exportSession } from "./commands.ts";
+import { isStrangeError } from "./bugreport.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tty = process.stderr.isTTY === true;
@@ -518,10 +519,23 @@ async function main(argv: string[]): Promise<number> {
 		}
 		return await interactive(args);
 	} catch (e) {
-		process.stderr.write(`ta: ${(e as Error).message}\n`);
+		const msg = (e as Error).message ?? String(e);
+		process.stderr.write(`ta: ${msg}\n`);
+		// A crash that is not a known user/environment error may be a ta bug: say where to report it.
+		if (isStrangeError(msg)) process.stderr.write(`this looks like a bug in ta: run /bug in a session, or open https://github.com/${REPO}/issues/new\n`);
 		return 1;
 	}
 }
+
+// Last-resort handlers: an exception outside any await would otherwise print a bare stack.
+const crash = (e: unknown) => {
+	const msg = (e as Error)?.message ?? String(e);
+	process.stderr.write(`ta: internal error: ${msg}\n`);
+	if (isStrangeError(msg)) process.stderr.write(`this looks like a bug in ta: run /bug in a session, or open https://github.com/${REPO}/issues/new\n`);
+	process.exit(1);
+};
+process.on("uncaughtException", crash);
+process.on("unhandledRejection", crash);
 
 main(process.argv.slice(2)).then((code) => {
 	process.exitCode = code;

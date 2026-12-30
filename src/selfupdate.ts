@@ -10,7 +10,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
+import { liveInstanceDirs } from "./instances.ts";
 import { latestRelease, REPO } from "./update.ts";
 
 /** Flags that take a value (kept with their value when relaunching). */
@@ -135,10 +136,23 @@ export function cleanupKegs(prefix: string, ps?: string, ignorePid?: number): st
 	}
 	if (ps === undefined) ps = processList(ignorePid);
 	if (ps === undefined) return []; // cannot tell what is in use: remove nothing
+	// Tabs on an older keg were started through opt/ta, so ps shows the opt path, not the keg: they
+	// record where they run from (instances.ts). A keg with a live tab is never removed.
+	const live = liveInstanceDirs();
+	const inUse = (keg: string) => {
+		const real = (() => {
+			try {
+				return realpathSync(keg);
+			} catch {
+				return keg;
+			}
+		})();
+		return live.some((d) => d === real || d.startsWith(`${real}${sep}`));
+	};
 	const removed: string[] = [];
 	for (const v of versions) {
 		const keg = join(cellar, v);
-		if (keg === current || ps.includes(`${keg}/`)) continue;
+		if (keg === current || ps.includes(`${keg}/`) || inUse(keg)) continue;
 		try {
 			rmSync(keg, { recursive: true, force: true });
 			removed.push(v);
