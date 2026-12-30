@@ -127,6 +127,20 @@ const RETRY_MAX_DELAY_MS = 60_000;
 type Level = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 const LEVELS: Level[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+/**
+ * A provider's models in the order a first run should try them: its own "-latest" alias (it follows
+ * the provider's current model, so it does not age out the way a pinned version does), then plain
+ * chat models newest-version first; research/embedding/image/preview variants last.
+ */
+export function rankModels(ids: string[]): string[] {
+	const off = /(embed|image|tts|whisper|audio|rerank|guard|moderation|deep-research|robotics|preview|lite)/i;
+	const version = (id: string) => Number((id.match(/(\d+(?:\.\d+)?)/) ?? [])[1] ?? 0);
+	const latest = ids.filter((id) => /-latest$/.test(id) && !off.test(id)).sort((a, b) => a.length - b.length);
+	const chat = ids.filter((id) => !off.test(id) && !/-latest$/.test(id)).sort((a, b) => version(b) - version(a) || a.length - b.length);
+	const rest = ids.filter((id) => !latest.includes(id) && !chat.includes(id));
+	return [...latest, ...chat, ...rest];
+}
+
 /** Placeholder provider id for a tab that started with no model at all (first run). */
 const PLACEHOLDER_PROVIDER = "ta-none";
 
@@ -237,7 +251,7 @@ export class Runtime {
 		// one-provider file may call it anything), else the first signed-in pi-ai provider.
 		const homeFirst = (() => {
 			const p = this.catalog.providers[homeProvider()];
-			const id = p?.models[0]?.id;
+			const id = p ? rankModels(p.models.map((m) => m.id))[0] : undefined;
 			return id ? refOf(homeProvider(), id) : undefined;
 		})();
 		let provId: string;
@@ -1398,14 +1412,9 @@ export class Runtime {
 		const candidates: string[] = [];
 		if (saved.modelId) candidates.push(saved.provider ? `${saved.provider}/${saved.modelId}` : saved.modelId);
 		if (mine.defaultModel) candidates.push(mine.defaultModel);
-		// No saved/default model: prefer a plain chat model over research/embedding/image variants, and
-		// the shortest name among those (a first run should land on something cheap, not "deep-research").
-		const offChat = /(embed|image|tts|whisper|audio|rerank|guard|moderation|deep-research|robotics)/i;
+		// No saved/default model: the provider's "-latest" alias, else its newest plain chat model (see rankModels).
 		for (const id of Object.keys(this.catalog.providers).sort((a, b) => (a === homeProvider() ? -1 : b === homeProvider() ? 1 : 0))) {
-			const models = [...this.catalog.providers[id].models];
-			const chat = models.filter((m) => !offChat.test(m.id));
-			(chat.length ? chat : models).sort((a, b) => a.id.length - b.id.length);
-			for (const m of chat.length ? chat : models) candidates.push(refOf(id, m.id));
+			for (const m of rankModels(this.catalog.providers[id].models.map((x) => x.id))) candidates.push(refOf(id, m));
 		}
 		for (const ref of candidates.filter(real)) {
 			try {

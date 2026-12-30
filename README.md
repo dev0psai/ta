@@ -142,6 +142,8 @@ listed. Updates: `ta update`, or `/update` in a session.
    | Gemini | `ta auth login google` | asks for a Gemini API key |
    | GitHub Copilot, others | `ta auth login` | lists every provider |
 
+   For scripts or a secret manager, pipe the key in: `pi-secret google | ta auth login google --key-stdin`.
+
    The names are the provider ids from `ta auth login` with no argument (`google`, not
    `gemini`). `/login` and `/logout` do the same from inside ta, and `ta auth list`
    shows who is signed in.

@@ -134,7 +134,7 @@ test("headless without a model keeps the clear error (no onboarding state)", asy
 	);
 });
 
-test("onboarding picks a plain chat model, not a research/embedding variant", async () => {
+test("onboarding picks the provider's -latest alias, else its newest plain chat model", async () => {
 	const root = mkdtempSync(join(tmpdir(), "ta-pick-"));
 	const agent = join(root, "agent");
 	mkdirSync(agent, { recursive: true });
@@ -143,12 +143,37 @@ test("onboarding picks a plain chat model, not a research/embedding variant", as
 	try {
 		writeFileSync(
 			join(agent, "models.json"),
-			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "gemini-4-hydrogen" }, { id: "text-embedding-1" }] } } }),
+			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "gemini-4-hydrogen" }, { id: "gemini-flash-latest" }, { id: "text-embedding-1" }] } } }),
 		);
 		rt.reloadProvider();
 		assert.equal(rt.unconfigured, false);
-		assert.equal(rt.modelId, "gemini-2.5-flash", "shortest plain chat model wins");
+		assert.equal(rt.modelId, "gemini-flash-latest", "the provider's -latest alias wins");
+		// Without a -latest alias: the newest plain chat model.
+		writeFileSync(
+			join(agent, "models.json"),
+			JSON.stringify({ providers: { google: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "x", models: [{ id: "deep-research-max-preview-04-2026" }, { id: "gemini-2.5-flash" }, { id: "gemini-4-hydrogen" }] } } }),
+		);
+		const rt2 = await Runtime.create({ cwd: root, noSession: true, noMcp: true, mode: "tui", env, allowUnconfigured: true, log: () => {} });
+		assert.equal(rt2.modelId, "gemini-4-hydrogen", "newest version first");
 	} finally {
 		setHomeProvider(undefined);
 	}
+});
+
+test("ta auth login <provider> --key-stdin signs in from a pipe (no TTY, key never an argument)", async () => {
+	const { execFileSync } = await import("node:child_process");
+	const root = mkdtempSync(join(tmpdir(), "ta-keystdin-"));
+	const agent = join(root, "agent");
+	mkdirSync(agent, { recursive: true });
+	const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+	const out = execFileSync(process.execPath, [cli, "auth", "login", "google", "--key-stdin"], {
+		input: "test-key-value-123\n",
+		env: { ...process.env, TA_AGENT_DIR: agent, TA_CONFIG_DIR: join(root, "cfg") },
+		encoding: "utf8",
+	});
+	assert.match(out, /Google: signed in/);
+	const auth = JSON.parse((await import("node:fs")).readFileSync(join(agent, "auth.json"), "utf8")) as Record<string, { type: string; key: string }>;
+	assert.deepEqual(auth.google, { type: "api_key", key: "test-key-value-123" });
+	if (process.platform !== "win32") assert.equal((await import("node:fs")).statSync(join(agent, "auth.json")).mode & 0o777, 0o600);
+	assert.ok(!out.includes("test-key-value-123"), "the key is not printed");
 });
