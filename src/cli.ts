@@ -27,6 +27,7 @@ import { jsonlWriter, machineHooks, rpcCommand } from "./rpc.ts";
 import * as pkgs from "./packages.ts";
 import { exportSession } from "./commands.ts";
 import { isStrangeError } from "./bugreport.ts";
+import { parseJson } from "./jsonfile.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tty = process.stderr.isTTY === true;
@@ -34,7 +35,7 @@ const dim = (s: string) => (tty ? `\x1b[2m${s}\x1b[0m` : s);
 const red = (s: string) => (tty ? `\x1b[31m${s}\x1b[0m` : s);
 
 function version(): string {
-	const pkg = JSON.parse(readFileSync(join(HERE, "..", "package.json"), "utf8")) as { version: string };
+	const pkg = parseJson(readFileSync(join(HERE, "..", "package.json"), "utf8")) as { version: string };
 	return pkg.version;
 }
 

@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.11
+
+- **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (x670:
+  `models.json` saved with a BOM, so every tab there exited). Every JSON file ta reads
+  (`models.json`, `settings.json`, `auth.json`, `mcp.json`, `plugins.json`, keybindings, themes,
+  package manifests, the update cache) is parsed with a leading BOM stripped; the files are never
+  rewritten.
+
 ## 0.9.10
 
 - **Fixed: resuming a session that contains an old error message crashed at start** ("Cannot access

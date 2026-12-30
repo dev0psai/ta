@@ -16,6 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadUserSettings } from "./user-settings.ts";
+import { parseJson } from "./jsonfile.ts";
 
 export const REPO = "dev0psai/ta";
 export const TTL_MS = 3600_000;
@@ -40,7 +41,7 @@ export function compareVersions(a: string, b: string): number {
  */
 export function runningPackage(runningDir: string): { version: string; dir: string } | undefined {
 	try {
-		return { version: (JSON.parse(readFileSync(join(runningDir, "package.json"), "utf8")) as { version: string }).version, dir: runningDir };
+		return { version: (parseJson(readFileSync(join(runningDir, "package.json"), "utf8")) as { version: string }).version, dir: runningDir };
 	} catch {
 		return undefined;
 	}
@@ -83,7 +84,7 @@ export type Fetcher = (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 export async function latestRelease(env: NodeJS.ProcessEnv = process.env, fetchers: Fetcher[] = [viaHttps, viaGh], now = Date.now(), force = false): Promise<string | undefined> {
 	const file = cacheFile(env);
 	if (!force) try {
-		const c = JSON.parse(readFileSync(file, "utf8")) as { checked: number; latest?: string; repo?: string };
+		const c = parseJson(readFileSync(file, "utf8")) as { checked: number; latest?: string; repo?: string };
 		// An answer about another repo (the releases moved) does not count.
 		if (now - c.checked < TTL_MS && c.repo === REPO) return c.latest;
 	} catch {}

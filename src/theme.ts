@@ -13,6 +13,7 @@ import { basename, delimiter, join } from "node:path";
 import { loadUserSettings } from "./user-settings.ts";
 import { backgroundAnsi, foregroundAnsi, getTerminalColorMode, parseColor } from "@earendil-works/pi-tui";
 import { dataDir } from "./naming.ts";
+import { parseJson } from "./jsonfile.ts";
 
 /** pi 1.9.1 dark theme (fallback when pi is not installed on the host). */
 const BUILTIN_DARK = {
@@ -187,7 +188,7 @@ export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process
 	if (name === "pi") {
 		name = "";
 		try {
-			name = (JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as { theme?: string }).theme ?? "";
+			name = (parseJson(readFileSync(join(agentDir, "settings.json"), "utf8")) as { theme?: string }).theme ?? "";
 		} catch {}
 	}
 	name = name || "dark";
@@ -197,7 +198,7 @@ export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process
 		if (dir.endsWith(".json")) {
 			if (basename(dir, ".json") !== name) continue;
 			try {
-				return { name, json: JSON.parse(readFileSync(dir, "utf8")) as ThemeJson, source: dir };
+				return { name, json: parseJson(readFileSync(dir, "utf8")) as ThemeJson, source: dir };
 			} catch {
 				continue;
 			}
@@ -205,7 +206,7 @@ export function loadThemeJson(agentDir: string, env: NodeJS.ProcessEnv = process
 		const f = join(dir, `${name}.json`);
 		if (existsSync(f)) {
 			try {
-				return { name, json: JSON.parse(readFileSync(f, "utf8")) as ThemeJson, source: f };
+				return { name, json: parseJson(readFileSync(f, "utf8")) as ThemeJson, source: f };
 			} catch {}
 		}
 	}
@@ -219,7 +220,7 @@ export function themeByName(name: string, agentDir = dataDir(), env: NodeJS.Proc
 	const hit = listThemes(agentDir, env).find((t) => t.name === name);
 	if (!hit?.path) return undefined;
 	try {
-		return new Theme(JSON.parse(readFileSync(hit.path, "utf8")) as ThemeJson, name, hit.path);
+		return new Theme(parseJson(readFileSync(hit.path, "utf8")) as ThemeJson, name, hit.path);
 	} catch {
 		return undefined;
 	}
