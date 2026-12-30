@@ -2,6 +2,16 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.19
+
+- **llama.cpp provider works with a single `llama-server`** (not only a `llama serve` router): its
+  `/models` has no per-model status, which crashed ta ("Cannot read properties of undefined
+  (reading 'value')"). Such a server's model counts as loaded.
+- `ta --list-models` without models.json also lists a llama.cpp server signed in with
+  `/login llama.cpp`.
+- `docs/FIRST-RUN-TEST.md`: every sign-in (incl. Anthropic and xAI OAuth), every ai-quota lane through
+  the router, and each local server alone.
+
 ## 0.9.18
 
 - A provider package that brings only a sign-in for an api ta speaks (kimi-coder: OAuth +
@@ -23,16 +33,6 @@ Release notes for every version are also on https://github.com/dev0psai/ta/relea
     `getShellConfig`, `convertToLlm`, the built-in tool definitions, ...) are provided.
   - Plugins' `ctx.modelRegistry` has `getApiKeyForProvider`, `getProviderAuth`,
     `getRegisteredNativeProvider`.
-
-## 0.9.17
-
-- **llama.cpp provider works with a single `llama-server`** (not only a `llama serve` router): its
-  `/models` has no per-model status, which crashed ta ("Cannot read properties of undefined
-  (reading 'value')"). Such a server's model counts as loaded.
-- `ta --list-models` without models.json also lists a llama.cpp server signed in with
-  `/login llama.cpp`.
-- `docs/FIRST-RUN-TEST.md`: every sign-in (incl. Anthropic and xAI OAuth), every ai-quota lane through
-  the router, and each local server alone.
 
 ## 0.9.16
 
