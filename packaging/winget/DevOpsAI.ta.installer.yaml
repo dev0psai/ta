@@ -22,6 +22,6 @@ Dependencies:
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/dev0psai/ta/releases/download/v0.9.3/ta-0.9.3-setup.exe
-  InstallerSha256: F89913E1032047481961F54BA0B4E5ADCEA12B5AA551B41A539869F531D53B05
+  InstallerSha256: EAB34926A31E4DD54E96DFF6BE2EB1E8BB47B3888E7915BB6CA47474D73430F1
 ManifestType: installer
 ManifestVersion: 1.28.0
