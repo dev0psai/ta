@@ -195,3 +195,16 @@ test("models.json providers start on main, else the first model listed (user's o
 	// Signed-in (pi-ai catalog): known default / ranking, not catalog order.
 	assert.equal(defaultModelFor("google", ["deep-research-max-preview-04-2026", "gemini-4-argon"], false), "gemini-4-argon");
 });
+
+test("models.json apiKey: pi's $NAME / ${NAME} syntax, bare NAME, $$ escape; unset names fail clearly", async () => {
+	const { expandConfigValue, resolveProviderKey } = await import("../src/config.ts");
+	const env = { OR_KEY: "sk-or-1", PART: "abc" } as NodeJS.ProcessEnv;
+	assert.equal(expandConfigValue("$OR_KEY", env), "sk-or-1");
+	assert.equal(expandConfigValue("${OR_KEY}", env), "sk-or-1");
+	assert.equal(expandConfigValue("OR_KEY", env), "sk-or-1");
+	assert.equal(expandConfigValue("pre-${PART}-post", env), "pre-abc-post");
+	assert.equal(expandConfigValue("lit$$eral", env), "lit$eral");
+	assert.equal(expandConfigValue("sk-literal", env), "sk-literal");
+	assert.throws(() => expandConfigValue("$TA_TEST_SURELY_UNSET_9", env), /TA_TEST_SURELY_UNSET_9.*not set/);
+	assert.equal(resolveProviderKey({ baseUrl: "x", models: [], apiKey: "${OR_KEY}" }, env), "sk-or-1");
+});

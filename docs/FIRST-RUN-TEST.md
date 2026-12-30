@@ -148,3 +148,15 @@ x670 (Windows), litellm and bifrost alone: default prompt ok, tool task wrote an
 Config issues found (models.json, not ta): `nanogpt/z-ai/glm-5.3` is listed with image input but
 the provider rejects images; x670's `litellm/glm-5.4` is `input: ["text"]` while the Mac's says
 `["text","image"]`. MiniMax-M4 refuses thinking `off`; since 0.9.22 `"thinkingLevelMap": {"off": null, "minimal": null}` on the model makes ta send `low` instead. All three fixed in the local models.json files (Mac, x670).
+
+### x670 (Windows), every provider in its models.json alone (0.9.22)
+
+| provider | result |
+|---|---|
+| litellm, bifrost, tgr | default `main`, tools ok, image ok, thinking off/high ok |
+| gemini-studio | default `gemini-4-hydrogen`, tools ok, image ok |
+| openrouter, synthetic, nanogpt, ollama-cloud, opencode-go | keys are `$NAME` env references; the variables are not set on x670. Showed ta sent `$NAME` literally (401); fixed in 0.9.23 |
+| minimax | no apiKey in the entry (x670 signs in instead) |
+| kimi-coder | entry has only `modelOverrides` (needs pi's kimi extension), correctly rejected: no baseUrl |
+| dashscope / apiclaw | 403 / 429 quota |
+| ds4-macstudio | server not reachable from x670 at test time |

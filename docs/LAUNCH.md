@@ -1,6 +1,6 @@
 # Launch post (draft)
 
-Drafts for sharing ta. Not published; edit before posting. Facts here match 0.9.7.
+Drafts for sharing ta. Not published; edit before posting. Facts here match 0.9.22.
 
 ---
 
@@ -24,6 +24,9 @@ What makes it different:
   package; `CustomEditor`, `ctx.ui.setHeader/setFooter`, provider hooks are all there.
 - **Switch model mid-answer.** `Ctrl+P`, `/model`, `/thinking` while a reply streams; the next
   request of the same run uses it.
+- **Tested per provider.** Each provider was run as the only one configured (default model, a
+  tool task, an image, thinking off/high) on macOS and Windows; the results and the bugs it found
+  are in `docs/FIRST-RUN-TEST.md`.
 - **Boring updates.** `ta update` drives Homebrew, npm or the Windows installer and reopens the
   session on the new build.
 
@@ -31,7 +34,8 @@ Install:
 
 ```bash
 brew install dev0psai/ta/ta          # macOS / Linux
-winget install DevOpsAI.ta           # Windows (once the winget package is accepted)
+winget install DevOpsAI.ta           # Windows (once the winget package is accepted;
+                                     # until then ta-X.Y.Z-setup.exe from the releases page)
 ```
 
 ```bash

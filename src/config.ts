@@ -111,13 +111,32 @@ export function catalogRefs(cat: Catalog): string[] {
 	return ids.flatMap((p) => cat.providers[p].models.map((m) => refOf(p, m.id)));
 }
 
-/** Key for a non-home provider: literal, "!command", or the name of an environment variable (pi). */
+/**
+ * pi's models.json value syntax for keys and headers: `$NAME` / `${NAME}` take an environment
+ * variable (anywhere in the string), `$$` and `$!` are a literal `$` and `!`, anything else is
+ * literal. A bare all-caps `NAME` that is set in the environment is also taken (older ta files).
+ * An unset variable is an error that names it, instead of a 401 from the provider later.
+ */
+export function expandConfigValue(k: string, env: NodeJS.ProcessEnv = process.env, what = "apiKey"): string {
+	if (/^[A-Z][A-Z0-9_]*$/.test(k) && env[k]) return env[k]!;
+	const missing: string[] = [];
+	const out = k.replace(/\$(\$|!|\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (_m, all: string, braced?: string, bare?: string) => {
+		if (all === "$" || all === "!") return all;
+		const name = (braced ?? bare)!;
+		const v = env[name] || process.env[name];
+		if (!v) missing.push(name);
+		return v ?? "";
+	});
+	if (missing.length) throw new Error(`${what} uses ${missing.map((n) => `$${n}`).join(", ")}, which ${missing.length > 1 ? "are" : "is"} not set in the environment`);
+	return out;
+}
+
+/** Key for a non-home provider: literal, "!command", `$NAME`/`${NAME}` (pi), or a bare env name. */
 export function resolveProviderKey(p: ProviderSpec, env: NodeJS.ProcessEnv = process.env): string {
 	const k = p.apiKey;
 	if (!k) return "";
 	if (k.startsWith("!")) return runKeyCommand(k.slice(1).trim());
-	if (/^[A-Z][A-Z0-9_]*$/.test(k) && env[k]) return env[k]!;
-	return k;
+	return expandConfigValue(k, env, `apiKey of ${p.name ?? "provider"}`);
 }
 
 /** Async variant (no blocking of the UI): pi runs key commands at request time too. */
@@ -136,8 +155,8 @@ export function quickApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv =
 	if (env.TA_API_KEY) return env.TA_API_KEY;
 	const saved = savedApiKey(env);
 	if (saved) return saved;
-	if (!apiKey) throw new Error("no apiKey for the provider (set TA_API_KEY or apiKey in models.json)");
-	return apiKey.startsWith("!") ? undefined : apiKey;
+	if (!apiKey) throw new Error("no apiKey for the provider: add apiKey to its models.json entry, sign in with `ta auth login <provider>`, or set TA_API_KEY");
+	return apiKey.startsWith("!") ? undefined : expandConfigValue(apiKey, env);
 }
 
 /** Async key for a provider (literal, $ENV name, or !command). */
@@ -145,8 +164,7 @@ export async function providerKeyAsync(p: ProviderSpec, env: NodeJS.ProcessEnv =
 	const k = p.apiKey;
 	if (!k) return "";
 	if (k.startsWith("!")) return runKeyCommandAsync(k.slice(1).trim());
-	if (/^[A-Z][A-Z0-9_]*$/.test(k) && env[k]) return env[k]!;
-	return k;
+	return expandConfigValue(k, env, `apiKey of ${p.name ?? "provider"}`);
 }
 
 function runKeyCommand(cmd: string): string {
@@ -222,8 +240,8 @@ export function resolveApiKey(apiKey: string | undefined, env: NodeJS.ProcessEnv
 	if (env.TA_API_KEY) return env.TA_API_KEY;
 	const saved = savedApiKey(env); // /login
 	if (saved) return saved;
-	if (!apiKey) throw new Error("no apiKey for the provider (set TA_API_KEY or apiKey in models.json)");
-	if (!apiKey.startsWith("!")) return apiKey;
+	if (!apiKey) throw new Error("no apiKey for the provider: add apiKey to its models.json entry, sign in with `ta auth login <provider>`, or set TA_API_KEY");
+	if (!apiKey.startsWith("!")) return expandConfigValue(apiKey, env);
 	return runKeyCommand(apiKey.slice(1).trim());
 }
 
