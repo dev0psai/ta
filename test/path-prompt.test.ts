@@ -10,7 +10,11 @@ import { expandAttachments, leadingPath } from "../src/attach.ts";
 // 1x1 PNG.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-test("leadingPath: an existing file at the start is a path; commands and missing paths are not", () => {
+// Unix only: a Windows path never starts with "/" (no clash with slash commands), and "\\" is its
+// separator, not an escape.
+const unix = process.platform !== "win32";
+
+test("leadingPath: an existing file at the start is a path; commands and missing paths are not", { skip: !unix }, () => {
 	const dir = mkdtempSync(join(tmpdir(), "ta-path-"));
 	const img = join(dir, "photo_2026-12-30_21-12-00.jpg");
 	writeFileSync(img, PNG);
@@ -24,7 +28,7 @@ test("leadingPath: an existing file at the start is a path; commands and missing
 	assert.equal(leadingPath("/nonexistent/file.jpg hi", dir), undefined);
 });
 
-test("expandAttachments: a bare image path is attached as an image", () => {
+test("expandAttachments: a bare image path is attached as an image", { skip: !unix }, () => {
 	const dir = mkdtempSync(join(tmpdir(), "ta-path-"));
 	const img = join(dir, "My Photo.png");
 	writeFileSync(img, PNG);
