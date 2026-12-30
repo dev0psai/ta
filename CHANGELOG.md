@@ -2,6 +2,16 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.23
+
+- **models.json `apiKey` follows pi's syntax:** `$NAME` and `${NAME}` (anywhere in the value), `$$`
+  for a literal `$`, besides `!command`, a bare `NAME` and literals. Before, `"$OPENROUTER_API_KEY"`
+  was sent as the literal text, and the provider answered 401. An unset variable now stops with
+  `apiKey uses $NAME, which is not set in the environment`.
+- A provider without any key says how to give it one (models.json, `ta auth login`, `TA_API_KEY`).
+- README: Windows installer link points at this repo's releases, winget id `DevOpsAI.ta`, npm
+  install from the release tarball, which model ta starts on; LAUNCH draft updated to 0.9.22 facts.
+
 ## 0.9.22
 
 - **Default model of a models.json provider:** its `main` alias (LiteLLM/Bifrost convention),

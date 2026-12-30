@@ -124,9 +124,10 @@ forces OSC 7501 status on/off, `TA_PI_DIR` points at another agent directory,
 brew install dev0psai/ta/ta                   # macOS / Linux (Homebrew tap)
 ```
 
-Windows: `ta-X.Y.Z-setup.exe` from https://github.com/dev0psai/homebrew-ta/releases
-(needs Node.js 22+ from the official installer); `winget install ta` once the package is
-listed. Updates: `ta update`, or `/update` in a session.
+Windows: `ta-X.Y.Z-setup.exe` from https://github.com/dev0psai/ta/releases/latest
+(needs Node.js 22+ from the official installer); `winget install DevOpsAI.ta` once the package
+is accepted into winget. Any OS with Node 22+: `npm install -g` the `ta-X.Y.Z.tgz` from the same
+release page. Updates: `ta update`, or `/update` in a session.
 
 ## First run
 
@@ -142,12 +143,15 @@ listed. Updates: `ta update`, or `/update` in a session.
    | Gemini | `ta auth login google` | asks for a Gemini API key |
    | GitHub Copilot, others | `ta auth login` | lists every provider |
 
-   For scripts or a secret manager, pipe the key in: `pi-secret google | ta auth login google --key-stdin`.
+   For scripts or a secret manager, pipe the key in (it is never echoed or put in shell history):
+   `op read op://dev/gemini/key | ta auth login google --key-stdin`.
 
    The names are the provider ids from `ta auth login` with no argument (`google`, not
    `gemini`). `/login` and `/logout` do the same from inside ta, and `ta auth list`
    shows who is signed in.
-3. Start it: `ta` for the full-screen UI, or `ta -p "your prompt"`. Without a
+3. Start it: `ta` for the full-screen UI, or `ta -p "your prompt"`. Without `-m`, ta starts on
+   the provider's usual model (Anthropic: Claude Opus, Google: Gemini, OpenRouter: Kimi K2.7
+   Code, …); a `models.json` provider starts on its `main` alias, else the first model listed. Without a
    LiteLLM provider (next section) ta runs on what you signed in to: `/model` lists those
    models, `-m anthropic/claude-opus-5-5` picks one, and the LiteLLM-backed tools
    (`web_search`, `web_fetch`) are left out because they go through the router.
