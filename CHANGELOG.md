@@ -2,6 +2,20 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.21
+
+Found by testing every provider as the only one configured (default model, a tool task, an image,
+thinking off/high), on macOS and Windows:
+
+- **Default model of a signed-in provider** follows pi's per-provider defaults
+  (`google` → `gemini-4-argon`, `openrouter` → `moonshotai/kimi-k2.7-code`, `anthropic` →
+  `claude-opus-5-5`, …), else a ranking that skips preview/research variants and router
+  meta-aliases. Before: Google started on `deep-research-max-preview` (which rejects normal chat)
+  and OpenRouter on `~anthropic/claude-fable-latest`.
+- **Images to a text-only model** (models.json `"input": ["text"]`) are no longer dropped silently:
+  ta says the model cannot see images (`/model` to pick a vision one) and tells the model so,
+  instead of the model hunting for the file with tools for minutes.
+
 ## 0.9.20
 
 - **A prompt that starts with a file path is a prompt, not a command.** Dragging a file into the
