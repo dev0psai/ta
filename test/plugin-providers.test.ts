@@ -192,3 +192,44 @@ export default function (pi) {
 	assert.deepEqual(h.loaded, [f]);
 	assert.equal(h.commands.get("tb-probe")?.description, "true");
 });
+
+test("plugin provider with only a sign-in (oauth + a bundled api) streams through ta's own transport", async () => {
+	// kimi-coder: OAuth device flow, plain openai-completions. ta crashed at startup with
+	// 'at least one of "api", "images", or "classifiers" is required'.
+	const { createServer } = await import("node:http");
+	let auth = "";
+	const server = createServer((req, res) => {
+		auth = String(req.headers.authorization ?? "");
+		req.on("data", () => {});
+		req.on("end", () => {
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			const chunk = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "k", choices: [{ index: 0, delta: { role: "assistant", content: "kimi" }, finish_reason: null }] });
+			chunk({ id: "x", object: "chat.completion.chunk", created: 0, model: "k", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] });
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	try {
+		const port = (server.address() as { port: number }).port;
+		const { f } = plugin(`
+export default function (pi) {
+  pi.registerProvider("kimi-like", {
+    baseUrl: "http://127.0.0.1:${port}/v1",
+    apiKey: "$KIMI_LIKE_KEY",
+    api: "openai-completions",
+    models: [{ id: "k", name: "k", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 1000, compat: { supportsDeveloperRole: false, supportsStore: false } }],
+    oauth: { name: "Kimi-like", login: async () => ({}), refreshToken: async (c) => c, getApiKey: (c) => c.access },
+  });
+}`);
+		const h = host();
+		await h.load([f]);
+		const agentDir = agentDirWithOAuth("kimi-like", "oauth-tok");
+		writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "k", models: [{ id: "main" }] } } }));
+		const rt = new Runtime({ cwd: "/tmp", model: "kimi-like/k", yes: true, noSession: true, plugins: h, env: { ...process.env, TA_AGENT_DIR: agentDir, TA_HINDSIGHT: "0", TA_PLUGINS: "" }, log: () => {} });
+		assert.equal(await rt.prompt("hi"), "kimi");
+		assert.equal(auth, "Bearer oauth-tok", "the stored OAuth token is the request's key");
+	} finally {
+		server.close();
+	}
+});

@@ -2,6 +2,12 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.18
+
+- A provider package that brings only a sign-in for an api ta speaks (kimi-coder: OAuth +
+  openai-completions) no longer stops ta at startup ('at least one of "api", "images", or
+  "classifiers" is required'): ta's own transport streams, with the stored OAuth token as the key.
+
 ## 0.9.17
 
 - **Provider packages load and are used:** `pi-provider-kiro`, `pi-cursor-sdk` and `pi-gemini-app`
