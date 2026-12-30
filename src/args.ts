@@ -1,5 +1,7 @@
 // Argument parsing and static text. Pure: imported by cli.ts and by tests.
 
+import { homeProvider } from "./home.ts";
+
 export const HELP = `ta - a coding agent for the terminal
 
 Usage:
@@ -328,8 +330,9 @@ export function parseArgs(argv: string[]): Args {
 	// pi: --provider restricts --model to one provider.
 	if (a.provider) {
 		if (!a.model) throw new Error("--provider needs --model");
-		if (!a.model.includes("/") && a.provider !== "litellm") a.model = `${a.provider}/${a.model}`;
-		else if (a.model.startsWith("litellm/")) a.model = a.model.slice("litellm/".length);
+		const home = homeProvider();
+		if (!a.model.includes("/") && a.provider !== home) a.model = `${a.provider}/${a.model}`;
+		else if (a.model.startsWith(`${home}/`)) a.model = a.model.slice(home.length + 1);
 	}
 	if (a.sessionId && (a.session || a.continue || a.resume)) throw new Error("--session-id cannot be combined with --session, --continue or --resume");
 	if (a.fork && (a.session || a.continue || a.resume || a.noSession)) throw new Error("--fork cannot be combined with --session, --continue, --resume or --no-session");

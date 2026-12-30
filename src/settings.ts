@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CompactionSettings, DEFAULTS } from "./compaction.ts";
-import { agentDir } from "./config.ts";
+import { agentDir, homeProvider } from "./config.ts";
 
 type Raw = { enabled?: boolean; reserveTokens?: number; keepRecentTokens?: number; modelOverrides?: Record<string, Raw> };
 
@@ -42,8 +42,9 @@ export function piDefaults(env: NodeJS.ProcessEnv = process.env): { model?: stri
 		// "litellm/x" and bare "x" (with litellm default provider) -> "x"; other providers keep
 		// their "provider/x" form, which the runtime resolves against models.json.
 		let model = d.defaultModel;
-		if (model?.startsWith("litellm/")) model = model.slice("litellm/".length);
-		else if (model && !model.includes("/") && d.defaultProvider && d.defaultProvider !== "litellm") model = `${d.defaultProvider}/${model}`;
+		const home = homeProvider();
+		if (model?.startsWith(`${home}/`)) model = model.slice(home.length + 1);
+		else if (model && !model.includes("/") && d.defaultProvider && d.defaultProvider !== home) model = `${d.defaultProvider}/${model}`;
 		return { model, thinking: d.defaultThinkingLevel };
 	} catch {
 		return {};

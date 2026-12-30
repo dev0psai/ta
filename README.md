@@ -174,6 +174,12 @@ name (`-m main`), and its web tools go through that router's search endpoints:
 key. Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
 `provider/model`. `TA_MODELS` points ta at a different file.
 
+**Home provider:** bare aliases (`main`) belong to one provider, `litellm` by default; every other
+provider keeps its `provider/model` name (`bifrost/main`), and `/model` shows which provider each
+entry belongs to. To make another provider the one with bare names, set `TA_HOME_PROVIDER=bifrost`
+or `"homeProvider": "bifrost"` in `~/.config/ta/settings.json` (the environment variable wins; a
+name that is not in `models.json` falls back to `litellm`).
+
 **Thinking level on self-hosted servers:** the provider library picks how to send the level from the host name
 (deepseek.com, z.ai, …). Any other OpenAI-compatible server gets `reasoning_effort` only, and
 nothing at all when `compat.supportsReasoningEffort` is `false`, so `--thinking off` and

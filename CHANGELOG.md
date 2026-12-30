@@ -2,6 +2,16 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.8
+
+- **Home provider is configurable:** bare aliases (`main`) belong to one provider, `litellm` by
+  default; `TA_HOME_PROVIDER=bifrost` or `"homeProvider": "bifrost"` in
+  `~/.config/ta/settings.json` moves them (env wins; a name not in `models.json` falls back to
+  `litellm`). With Bifrost as home, `/model` and `--list-models` show `main` for bifrost and
+  `litellm/main` for LiteLLM instead of the other way round.
+- **`/model` picker names the provider for every entry** (it used to hide `litellm` on the home
+  provider's models, which made the other `main` lanes look absent).
+
 ## 0.9.7
 
 - **Faster, leaner start-up:** pi-ai's built-in providers are loaded one by one, only the ids

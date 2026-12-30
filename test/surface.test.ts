@@ -76,7 +76,7 @@ test("session format: v3 header in, v3 header out; a v3 file written by another 
 });
 
 test("environment: TA_* is the public prefix, old names map to it", () => {
-	for (const k of ["TA_MODEL", "TA_THEME", "TA_AGENT_DIR", "TA_CONFIG_DIR", "TA_PLUGINS", "TA_HINDSIGHT", "TA_CONFIRM", "TA_OFFLINE"]) {
+	for (const k of ["TA_MODEL", "TA_HOME_PROVIDER", "TA_THEME", "TA_AGENT_DIR", "TA_CONFIG_DIR", "TA_PLUGINS", "TA_HINDSIGHT", "TA_CONFIRM", "TA_OFFLINE"]) {
 		assert.ok(k in LEGACY_NAMES || k.startsWith("TA_"), k);
 	}
 	assert.equal(LEGACY_NAMES.TA_AGENT_DIR, "PI_CODING_AGENT_DIR");
