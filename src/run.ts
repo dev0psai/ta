@@ -23,10 +23,10 @@ import {
 	BRANCH_SUMMARY_PREAMBLE,
 	BRANCH_SUMMARY_PROMPT,
 } from "./compaction.ts";
-import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
+import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, homeProvider, DEFAULT_HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
 import { assess } from "./guard.ts";
 import { Hindsight, loadHindsight } from "./hindsight.ts";
-import { buildRegistry, PROVIDER_ID, thinkingUnexpressed } from "./model.ts";
+import { buildRegistry, thinkingUnexpressed } from "./model.ts";
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
@@ -134,7 +134,7 @@ export class Runtime {
 	/** Current model reference: "main" (litellm) or "<provider>/<model>". */
 	modelId: string;
 	/** Provider of the current model. */
-	providerId: string = HOME_PROVIDER;
+	providerId: string = homeProvider();
 	/** Every usable provider from models.json. */
 	catalog!: Catalog;
 	private keys = new Map<string, Promise<string>>();
@@ -170,7 +170,7 @@ export class Runtime {
 		this.loopGuard = new LoopGuard(env);
 		const log = o.log ?? (() => {});
 		this.log = log;
-		this.catalog = safeCatalog(modelsPath(env), log);
+		this.catalog = safeCatalog(modelsPath(env), log, env);
 		for (const p of o.plugins?.earlyProviders ?? []) {
 			try {
 				const spec = providerFromExtension(p);
@@ -185,7 +185,7 @@ export class Runtime {
 		this.virtualModelsChanged();
 		// First run without LiteLLM: tools learned to run with no home provider, and the first
 		// signed-in pi-ai provider is used instead (a clean machine with only `auth login`).
-		this.provider = this.catalog.providers[HOME_PROVIDER];
+		this.provider = this.catalog.providers[homeProvider()];
 		const provider = this.provider;
 		if (provider) {
 			this.apiKeyNow = o.apiKey && (!o.model || !o.model.includes("/")) ? o.apiKey : quickApiKey(provider.apiKey, env);
@@ -1307,12 +1307,12 @@ export class Runtime {
 	/** Re-read models.json (models-refresh): new models, base URL, metadata. */
 	reloadProvider(): void {
 		const env = this.o.env ?? process.env;
-		this.catalog = safeCatalog(modelsPath(env), this.log);
+		this.catalog = safeCatalog(modelsPath(env), this.log, env);
 		for (const [id, p] of this.extProviders) this.catalog.providers[id] = p;
 		this.addBuiltins();
 		this.virtualKeys.clear();
 		this.virtualModelsChanged();
-		(this as { provider: ProviderSpec | undefined }).provider = this.catalog.providers[HOME_PROVIDER];
+		(this as { provider: ProviderSpec | undefined }).provider = this.catalog.providers[homeProvider()];
 		const { provider, spec } = this.resolveRef(this.modelId);
 		this.models = this.registry(provider, spec);
 		const model = this.models.getModel(provider, spec.id);
@@ -1346,7 +1346,7 @@ export class Runtime {
 			thinkingLevel: () => String(this.agent.state.thinkingLevel),
 			setModel: async (m: { provider?: string; id: string }) => {
 				try {
-					this.setModel(m.provider && m.provider !== HOME_PROVIDER ? `${m.provider}/${m.id}` : m.id);
+					this.setModel(m.provider && m.provider !== homeProvider() ? `${m.provider}/${m.id}` : m.id);
 					await host.emit("model_select", { model: this.pluginModel(this.modelId), source: "extension" });
 					return true;
 				} catch {
@@ -1478,7 +1478,7 @@ export class Runtime {
 	private keyFor(provider: string): Promise<string> {
 		// --api-key: this run's key for the provider picked at startup (not saved).
 		if (this.o.apiKey && provider === this.startProvider) return Promise.resolve(this.o.apiKey);
-		if (provider === HOME_PROVIDER) return this.homeKey();
+		if (provider === homeProvider()) return this.homeKey();
 		let k = this.keys.get(provider);
 		if (!k) {
 			k = providerKeyAsync(this.catalog.providers[provider], this.o.env ?? process.env);
@@ -1842,7 +1842,7 @@ function stable(v: unknown): string {
 function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
 	const id = String(p.id ?? p.name ?? "");
 	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: ta supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");
-	if (id === HOME_PROVIDER) throw new Error(`pi.registerProvider: ${HOME_PROVIDER} comes from models.json`);
+	if (id === homeProvider() || id === DEFAULT_HOME_PROVIDER) throw new Error(`pi.registerProvider: ${homeProvider()} comes from models.json`);
 	const api = String(p.api ?? "openai-completions");
 	if (!(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} is not supported by ta`);
 	const models = ((p.models as Array<Record<string, unknown>>) ?? []).map((m) => ({ ...m, id: String(m.id) })) as ProviderSpec["models"];
@@ -1910,7 +1910,7 @@ function bothNames(v: Record<string, string | undefined>): Record<string, string
 function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): string | undefined {
 	try {
 		const d = JSON.parse(readText(join(agentDir(env), "settings.json"), "utf8")) as { modelThinkingLevels?: Record<string, string> };
-		return d.modelThinkingLevels?.[`${provider}/${id}`] ?? (provider === HOME_PROVIDER ? d.modelThinkingLevels?.[id] : undefined);
+		return d.modelThinkingLevels?.[`${provider}/${id}`] ?? (provider === homeProvider() ? d.modelThinkingLevels?.[id] : undefined);
 	} catch {
 		return undefined;
 	}
@@ -1945,8 +1945,8 @@ export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string)
  * instead of a raw ENOENT: signed-in pi-ai providers still work, and one log line says how to
  * add LiteLLM. Any other problem (bad JSON, no litellm provider) still throws as before.
  */
-function safeCatalog(path: string, log?: (m: string) => void): Catalog {
-	if (fileExists(path)) return loadCatalog(path);
+function safeCatalog(path: string, log?: (m: string) => void, env: NodeJS.ProcessEnv = process.env): Catalog {
+	if (fileExists(path)) return loadCatalog(path, env);
 	log?.(`no ${path}: running on signed-in providers only (no LiteLLM web/model-list tools). Add a litellm provider to that file to use the router, see README, First run.`);
 	return { providers: {}, skipped: [] };
 }

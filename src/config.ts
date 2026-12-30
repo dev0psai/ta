@@ -12,6 +12,8 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { savedApiKey } from "./user-settings.ts";
 import { dataDir } from "./naming.ts";
+import { DEFAULT_HOME_PROVIDER, homeProvider, setHomeProvider } from "./home.ts";
+import { loadUserSettings } from "./user-settings.ts";
 
 export interface ModelSpec {
 	id: string;
@@ -36,7 +38,7 @@ export interface ProviderSpec {
 
 /** APIs ta can talk (pi-ai implementations it bundles). */
 export const SUPPORTED_APIS = ["openai-completions", "anthropic-messages", "google-generative-ai"] as const;
-export const HOME_PROVIDER = "litellm";
+export { DEFAULT_HOME_PROVIDER, homeProvider, setHomeProvider } from "./home.ts";
 
 export interface Catalog {
 	providers: Record<string, ProviderSpec>;
@@ -45,7 +47,7 @@ export interface Catalog {
 }
 
 /** Every usable provider in models.json; litellm (home) is required. */
-export function loadCatalog(path = modelsPath()): Catalog {
+export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = process.env): Catalog {
 	const raw = JSON.parse(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
 	const providers: Record<string, ProviderSpec> = {};
 	const skipped: Catalog["skipped"] = [];
@@ -55,13 +57,19 @@ export function loadCatalog(path = modelsPath()): Catalog {
 		else if (!(SUPPORTED_APIS as readonly string[]).includes(api)) skipped.push({ id, reason: `api ${api}` });
 		else providers[id] = { ...p, api, models: p.models ?? [] };
 	}
-	if (!providers[HOME_PROVIDER]) loadProvider(path); // throws the precise reason
+	// Home provider: TA_HOME_PROVIDER, else settings "homeProvider", else litellm; must exist.
+	let want = "";
+	try {
+		want = (env.TA_HOME_PROVIDER || loadUserSettings(env).homeProvider || "").trim();
+	} catch {}
+	setHomeProvider(want && providers[want] ? want : DEFAULT_HOME_PROVIDER);
+	if (!providers[homeProvider()]) loadProvider(path, homeProvider()); // throws the precise reason
 	return { providers, skipped };
 }
 
 /** Display/reference form: litellm models by bare name, others as provider/model. */
 export function refOf(provider: string, id: string): string {
-	return provider === HOME_PROVIDER ? id : `${provider}/${id}`;
+	return provider === homeProvider() ? id : `${provider}/${id}`;
 }
 
 /** "bifrost/main" -> bifrost + main; "z-ai/glm" (no such provider) -> a litellm alias. */
@@ -69,12 +77,13 @@ export function parseRef(cat: Catalog, ref: string, provider?: string): { provid
 	if (provider && cat.providers[provider]) return { provider, id: ref.startsWith(`${provider}/`) ? ref.slice(provider.length + 1) : ref };
 	const i = ref.indexOf("/");
 	if (i > 0 && cat.providers[ref.slice(0, i)]) return { provider: ref.slice(0, i), id: ref.slice(i + 1) };
-	return { provider: HOME_PROVIDER, id: ref };
+	return { provider: homeProvider(), id: ref };
 }
 
 /** All selectable model references, litellm first. */
 export function catalogRefs(cat: Catalog): string[] {
-	const ids = Object.keys(cat.providers).sort((a, b) => (a === HOME_PROVIDER ? -1 : b === HOME_PROVIDER ? 1 : 0));
+	const home = homeProvider();
+	const ids = Object.keys(cat.providers).sort((a, b) => (a === home ? -1 : b === home ? 1 : 0));
 	return ids.flatMap((p) => cat.providers[p].models.map((m) => refOf(p, m.id)));
 }
 
@@ -173,7 +182,7 @@ export function modelsPath(env: NodeJS.ProcessEnv = process.env): string {
 	return env.TA_MODELS || join(agentDir(env), "models.json");
 }
 
-export function loadProvider(path = modelsPath(), providerId = "litellm"): ProviderSpec {
+export function loadProvider(path = modelsPath(), providerId = homeProvider()): ProviderSpec {
 	const raw = JSON.parse(readFileSync(path, "utf8")) as { providers?: Record<string, ProviderSpec> };
 	const p = raw.providers?.[providerId];
 	if (!p) throw new Error(`provider "${providerId}" not found in ${path}`);

@@ -2202,7 +2202,7 @@ export async function runTui(
 		const items = rt.modelIds().map((id) => {
 			const { provider, spec } = rt.resolveRef(id);
 			const ctx = spec.contextWindow ? `${Math.round(spec.contextWindow / 1000)}k` : "";
-			return { value: id, label: id, description: [id === rt.modelId ? "current" : "", provider === "litellm" ? "" : provider, ctx].filter(Boolean).join(" · ") };
+			return { value: id, label: id, description: [id === rt.modelId ? "current" : "", provider, ctx].filter(Boolean).join(" · ") };
 		});
 		void picker(`Model (${items.length} · type to filter)`, items, { selected: rt.modelId, width: 70 }).then((v) => {
 			if (!v) return;

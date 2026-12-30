@@ -51,7 +51,10 @@ models whose thinking level would not be sent.
 ```
 
 `apiKey` starting with `!` runs the rest as a shell command (a password manager, a file read) the
-first time a key is needed. Model names without a provider prefix (`main`) resolve on `litellm`.
+first time a key is needed. Model names without a provider prefix (`main`) resolve on the home
+provider, `litellm` by default; set `TA_HOME_PROVIDER=bifrost` (or `"homeProvider": "bifrost"` in
+`~/.config/ta/settings.json`) to give the short names to another provider, e.g. when you keep the
+same `main` ladder on both LiteLLM and Bifrost.
 
 ## Switch model mid-answer
 

@@ -11,6 +11,7 @@
 
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Runtime } from "./run.ts";
+import { homeProvider } from "./home.ts";
 
 export type Emit = (record: Record<string, unknown>) => void;
 
@@ -187,12 +188,12 @@ export async function rpcCommand(
 			return ok({ messages: rt.agent.state.messages });
 		case "set_model": {
 			const id = String(cmd.modelId ?? "");
-			const prov = typeof cmd.provider === "string" && cmd.provider !== "litellm" ? `${cmd.provider}/` : "";
+			const prov = typeof cmd.provider === "string" && cmd.provider !== homeProvider() ? `${cmd.provider}/` : "";
 			try {
 				await rt.selectModel(prov && !id.startsWith(prov) ? prov + id : id);
 				return ok(modelObject(rt));
 			} catch (e) {
-				return fail(`Model not found: ${cmd.provider ?? "litellm"}/${id} (${(e as Error).message})`);
+				return fail(`Model not found: ${prov ? String(cmd.provider) : homeProvider()}/${id} (${(e as Error).message})`);
 			}
 		}
 		case "cycle_model": {

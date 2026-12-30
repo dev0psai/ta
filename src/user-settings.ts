@@ -9,6 +9,8 @@ import { dirname, join } from "node:path";
 import { dataDir, defaultConfigDir } from "./naming.ts";
 
 export interface UserSettings {
+	/** Provider whose models are shown and typed without a prefix ("main"); default "litellm". */
+	homeProvider?: string;
 	theme?: string; // "ta" (default) | "dark" | "light" | a theme file name ("tim" and "pi": older values, still read)
 	defaultModel?: string;
 	defaultThinking?: string;

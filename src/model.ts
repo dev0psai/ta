@@ -4,13 +4,11 @@ import { createModels, createProvider, type CredentialStore, type Model } from "
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { type Catalog, HOME_PROVIDER, type ModelSpec, type ProviderSpec } from "./config.ts";
-
-export const PROVIDER_ID = HOME_PROVIDER;
+import { type Catalog, homeProvider, type ModelSpec, type ProviderSpec } from "./config.ts";
 
 const apis = { "openai-completions": openAICompletionsApi, "anthropic-messages": anthropicMessagesApi, "google-generative-ai": googleGenerativeAIApi } as const;
 
-export function toModel(p: ProviderSpec, spec: ModelSpec, providerId = PROVIDER_ID): Model<"openai-completions"> {
+export function toModel(p: ProviderSpec, spec: ModelSpec, providerId = homeProvider()): Model<"openai-completions"> {
 	const api = (p.api ?? "openai-completions") as keyof typeof apis;
 	return {
 		id: spec.id,
@@ -62,7 +60,8 @@ export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string
 
 /** Single-provider registry (tests, home provider only). */
 export function buildModels(p: ProviderSpec, apiKey: string, extra: ModelSpec[] = []) {
-	return buildRegistry({ providers: { [PROVIDER_ID]: p }, skipped: [] }, () => apiKey, extra.map((spec) => ({ provider: PROVIDER_ID, spec })));
+	const home = homeProvider();
+	return buildRegistry({ providers: { [home]: p }, skipped: [] }, () => apiKey, extra.map((spec) => ({ provider: home, spec })));
 }
 
 /**
