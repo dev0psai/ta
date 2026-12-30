@@ -2,6 +2,18 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.14
+
+- **Login flows (found by testing `auth login` / `/login` with a real key):**
+  - the CLI login **echoed the API key** while typing (readline leaves the tty in cooked mode, so a
+    "hidden" prompt still echoed) — login prompts now read raw with echo off; the TUI's secret
+    dialogs show dots in the status row and never put the value in the transcript or history;
+  - `ta --list-models` on a machine with only `auth.json` (signed in, no models.json) printed the
+    "no models.json" message; it now lists the signed-in providers' models;
+  - onboarding picked a provider's first model (for Google: `deep-research-max-preview-04-2026`); it
+    now prefers a plain chat model (shortest name, skipping research/embedding/image variants).
+- Docs: `docs/FIRST-RUN-TEST.md` records the login flow (CLI and TUI, Gemini key) and the OAuth gap.
+
 ## 0.9.13
 
 - **First run without a model: the TUI opens (like pi) instead of exiting.** A welcome note points at

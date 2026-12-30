@@ -135,13 +135,71 @@ function exportFile(file: string, output?: string): number {
 	return 0;
 }
 
+/**
+ * Read one line from the terminal. `secret` hides the input (an API key, a token). No readline while
+ * reading: an open readline interface leaves the tty in cooked mode, so a "hidden" answer would still
+ * echo (and land in the pane's scrollback). Non-TTY input (pipes, tests) is read as a plain line.
+ */
+async function askLine(prompt: string, secret = false): Promise<string | undefined> {
+	const stdin = process.stdin;
+	if (!stdin.isTTY) {
+		const { createInterface } = await import("node:readline/promises");
+		const rl = createInterface({ input: stdin });
+		const v = (await rl.question("")).trim();
+		rl.close();
+		return v || undefined;
+	}
+	process.stdout.write(prompt);
+	stdin.setRawMode(true);
+	stdin.resume();
+	return await new Promise<string | undefined>((resolve) => {
+		let buf = "";
+		const finish = (v: string | undefined) => {
+			stdin.off("data", onData);
+			if (stdin.isTTY) stdin.setRawMode(false);
+			stdin.pause();
+			process.stdout.write("\n");
+			resolve(v);
+		};
+		const onData = (d: Buffer) => {
+			for (const ch of d.toString("utf8")) {
+				if (ch === "\r" || ch === "\n") return finish(buf.trim() || undefined);
+				if (ch === "\u0003" || ch === "\u001b") return finish(undefined); // Ctrl+C / Esc
+				if (ch === "\u007f" || ch === "\b") {
+					if (buf) {
+						buf = buf.slice(0, -1);
+						if (!secret) process.stdout.write("\b \b");
+					}
+					continue;
+				}
+				if (ch >= " ") {
+					buf += ch;
+					if (!secret) process.stdout.write(ch);
+				}
+			}
+		};
+		stdin.on("data", onData);
+	});
+}
+
 /** --list-models [search]: every usable provider in models.json, plus what the LiteLLM proxy serves. */
 async function listModels(search: string | true): Promise<number> {
 	const path = modelsPath(process.env);
 	if (!existsSync(path)) {
-		// First run on a clean machine: no file is normal, not an error to diagnose.
-		process.stdout.write(`no models.json at ${path}\nadd a provider to it (README, "First run"), or sign in with:\n  ta auth login            (lists the providers)\n  ta auth login <provider>  e.g. anthropic, openai-codex, google\n`);
-		return 1;
+		// No models.json: a clean machine (nothing to list yet) or a machine that only signed in.
+		const { signedInBuiltins } = await import("./run.ts");
+		const signedIn = await signedInBuiltins(process.env).catch(() => []);
+		if (!signedIn.length) {
+			process.stdout.write(`no models.json at ${path}\nadd a provider to it (README, "First run"), or sign in with:\n  ta auth login            (lists the providers)\n  ta auth login <provider>  e.g. anthropic, openai-codex, google\n`);
+			return 1;
+		}
+		const q = search === true ? "" : search.toLowerCase();
+		process.stdout.write(`no models.json at ${path}; signed in (auth.json):\n`);
+		for (const b of signedIn) {
+			const rows = b.models.filter((m) => !q || `${b.id}/${m.id}`.toLowerCase().includes(q));
+			for (const m of rows) process.stdout.write(`  ${b.id}/${m.id}${m.contextWindow ? `  ${Math.round(m.contextWindow / 1000)}k` : ""}\n`);
+		}
+		return 0;
 	}
 	const cat = loadCatalog(path);
 	const q = search === true ? "" : search.toLowerCase();
@@ -447,15 +505,13 @@ async function main(argv: string[]): Promise<number> {
 			}
 			if (verb === "login" && id) {
 				if (!process.stdin.isTTY) throw new Error("login needs an interactive terminal");
-				const { createInterface } = await import("node:readline/promises");
-				const rl = createInterface({ input: process.stdin, output: process.stdout });
-				try {
+				{
 					const name = await a.loginProvider(id, {
 						say: (t) => process.stdout.write(`${t}\n`),
-						ask: async (m) => (await rl.question(`${m} `)).trim() || undefined,
+						ask: async (m, secret) => await askLine(`${m} `, !!secret),
 						choose: async (m, opts) => {
 							opts.forEach((o, i) => process.stdout.write(`  ${i + 1}. ${o.label}${o.description ? ` - ${o.description}` : ""}\n`));
-							const v = Number((await rl.question(`${m} [1-${opts.length}] `)).trim());
+							const v = Number((await askLine(`${m} [1-${opts.length}] `)) ?? "");
 							return opts[v - 1]?.id;
 						},
 						open: (url) => {
@@ -465,13 +521,11 @@ async function main(argv: string[]): Promise<number> {
 						},
 					}, { apiKey: argv.includes("--api-key") });
 					process.stdout.write(`${name}: signed in (${a.authPath()})\n`);
-				} finally {
-					rl.close();
 				}
 				return 0;
 			}
 			const list = await a.loginChoices();
-			process.stdout.write(`${list.map((p) => `${p.signedIn ? "●" : "○"} ${p.id.padEnd(28)} ${p.name}${p.signedIn ? ` (${p.signedIn})` : ""}`).join("\n")}\n\nusage: tim-agent auth login <provider> [--api-key] [--no-browser] | logout <provider>\n`);
+			process.stdout.write(`${list.map((p) => `${p.signedIn ? "●" : "○"} ${p.id.padEnd(28)} ${p.name}${p.signedIn ? ` (${p.signedIn})` : ""}`).join("\n")}\n\nusage: ta auth login <provider> [--api-key] [--no-browser] | logout <provider>\n`);
 			return 0;
 		} catch (e) {
 			process.stderr.write(red(`ta auth: ${(e as Error).message}\n`));

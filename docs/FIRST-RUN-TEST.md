@@ -58,3 +58,34 @@ message goes to it. Checked live: empty config → welcome; add models.json → 
 "say ok" answered `ok`. Headless (`-p`) still fails with the clear "no model available" message.
 
 `ds4-macstudio` and the four quota-limited providers need their accounts/servers, not ta changes.
+
+## Login flow (0.9.14)
+
+Tested with a standalone data folder (`TA_AGENT_DIR`, `TA_CONFIG_DIR` in /tmp) and a real Gemini API
+key from OpenBao, both paths:
+
+| step | result |
+|---|---|
+| `ta auth list` (empty) | lists every provider, none signed in |
+| `ta auth login google` (CLI) | asks for the key **without echoing it**, writes `auth.json` (mode 600), prints "Google: signed in" |
+| `ta --list-models` with only `auth.json` | lists the signed-in provider's models (`google/…`) instead of complaining about models.json |
+| `ta -m google/gemini-4-hydrogen -p …` | answers |
+| `ta` (TUI, no model) → `/login google` | asks for the key hidden (dots in the status row, nothing in the transcript), signs in, and onboards by itself: "model google/gemini-2.5-flash (ready)" |
+| prompt after that | answers, no restart |
+
+Bugs found and fixed here:
+
+1. **The CLI login echoed the API key** into the pane (readline keeps the tty in cooked mode, so a
+   "hidden" prompt still echoed). The login prompts now read raw with echo off; the TUI's secret
+   dialogs show dots in the status row and never put the value in the transcript or history.
+2. **`ta --list-models` ignored a machine that only has `auth.json`** (printed the "no models.json"
+   message). It now lists the signed-in providers' models.
+3. **Onboarding picked the first model of the provider**, which for Google is
+   `deep-research-max-preview-04-2026`. It now prefers a plain chat model (shortest name, skipping
+   research/embedding/image variants): `gemini-2.5-flash`.
+
+Not tested end to end: the OAuth providers (`anthropic`, `openai-codex`, `xai`, `github-copilot`) —
+they need a browser/device-code confirmation by a human. `ta auth list` and the `/login` picker show
+them; the OAuth code path is unchanged.
+
+**Rotate the Gemini key used in this test:** before the fix it was visible in the pane while typing.

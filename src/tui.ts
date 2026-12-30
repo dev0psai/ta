@@ -905,16 +905,36 @@ export async function runTui(
 			tui.setFocus(list);
 			tui.requestRender();
 		});
-	const dialogInput = (title: string, placeholder?: string) =>
+	/** A question in the terminal. `secret`: the value is not echoed and is never added to history. */
+	const dialogInput = (title: string, placeholder?: string, secret = false) =>
 		new Promise<string | undefined>((resolve) => {
-			note(yellow(`${title}${placeholder ? ` (${placeholder})` : ""}: type the value and press Enter, Esc to cancel`));
+			note(yellow(`${title}${placeholder ? ` (${placeholder})` : ""}: ${secret ? "type the value (hidden) and press Enter" : "type the value and press Enter"}, Esc to cancel`));
 			pendingInput = resolve;
+			pendingSecret = secret;
+			secretBuf = "";
+			showSecretMask();
 		});
 	let pendingInput: ((v: string | undefined) => void) | undefined;
+	let pendingSecret = false;
+	let secretBuf = "";
+	/** The masked dots live in the status row, not in the transcript or the editor. */
+	const showSecretMask = () => {
+		if (!pendingSecret) return;
+		status.clear();
+		status.addChild(new Text(gray(`•`.repeat(Math.min(secretBuf.length, 60))), PAD, 0));
+		tui.requestRender();
+	};
+	const endSecret = () => {
+		pendingSecret = false;
+		secretBuf = "";
+		status.clear();
+		tui.requestRender();
+	};
 	/** Drop a pending dialogInput (e.g. the browser finished an MCP sign-in first). */
 	const closeDialog = () => {
 		const p = pendingInput;
 		pendingInput = undefined;
+		endSecret();
 		p?.(undefined);
 	};
 	const openUrl = (url: string) => {
@@ -2037,14 +2057,14 @@ export async function runTui(
 					));
 				if (!id) return true;
 				if (id === "litellm") {
-					const key = await dialogInput("LiteLLM API key", "saved to ~/.config/ta/auth.json, mode 600");
+					const key = await dialogInput("LiteLLM API key", "saved to ~/.config/ta/auth.json, mode 600", true);
 					if (key) note(gray(`key saved to ${saveApiKey(key.trim())} - used from the next session (restart or /new)`));
 					return true;
 				}
 				if (id === "llama.cpp") {
 					// Stored as an api_key credential with LLAMA_BASE_URL in env.
 					const url = (await dialogInput("llama.cpp server URL", "Enter for http://127.0.0.1:9931"))?.trim() || "http://127.0.0.1:9931";
-					const key = (await dialogInput("llama.cpp API key", "empty for none"))?.trim();
+					const key = (await dialogInput("llama.cpp API key", "empty for none", true))?.trim();
 					closeDialog();
 					const { FileCredentialStore, authPath } = auth;
 					await new FileCredentialStore(authPath()).modify("llama.cpp", async () => ({ type: "api_key", ...(key ? { key } : {}), env: { LLAMA_BASE_URL: url } }) as never);
@@ -2059,7 +2079,7 @@ export async function runTui(
 						id,
 						{
 							say: (t) => note(t),
-							ask: (m, secret) => dialogInput(m, secret ? "hidden from the transcript" : undefined),
+							ask: (m, secret) => dialogInput(m, secret ? "hidden from the transcript" : undefined, !!secret),
 							choose: (m, opts) => picker(m, opts.map((x) => ({ value: x.id, label: x.label, description: x.description }))),
 							open: (url) => openUrl(url),
 						},
@@ -2416,6 +2436,36 @@ export async function runTui(
 		// shortcut here ran twice (Ctrl+V pasted twice). pi-tui filters them only before the
 		// focused component; drop them here before any binding is checked.
 		if (isKeyRelease(data)) return undefined;
+		// A hidden answer (an API key, a token): the editor never sees it, the screen shows dots.
+		if (pendingInput && pendingSecret) {
+			if (isAction(data, "app.interrupt")) {
+				const r = pendingInput;
+				pendingInput = undefined;
+				endSecret();
+				r(undefined);
+				return { consume: true };
+			}
+			if (data === "\r" || data === "\n") {
+				const r = pendingInput;
+				const v = secretBuf;
+				pendingInput = undefined;
+				endSecret();
+				r(v || undefined);
+				return { consume: true };
+			}
+			if (data === "\x7f" || data === "\b") {
+				secretBuf = secretBuf.slice(0, -1);
+				showSecretMask();
+				return { consume: true };
+			}
+			// Printable characters only (arrow keys, mouse reports and the like are dropped).
+			const text = data.replace(/\x1b\[[0-9;]*[A-Za-z~]/g, "").replace(/[\x00-\x1f\x7f]/g, "");
+			if (text) {
+				secretBuf += text;
+				showSecretMask();
+			}
+			return { consume: true };
+		}
 		// Plugins first (extension shortcuts and terminal-input
 		// listeners see a key before the built-in bindings), e.g. voice on Ctrl+Q.
 		for (const l of [...pluginInput]) {

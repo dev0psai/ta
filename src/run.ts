@@ -1398,8 +1398,14 @@ export class Runtime {
 		const candidates: string[] = [];
 		if (saved.modelId) candidates.push(saved.provider ? `${saved.provider}/${saved.modelId}` : saved.modelId);
 		if (mine.defaultModel) candidates.push(mine.defaultModel);
+		// No saved/default model: prefer a plain chat model over research/embedding/image variants, and
+		// the shortest name among those (a first run should land on something cheap, not "deep-research").
+		const offChat = /(embed|image|tts|whisper|audio|rerank|guard|moderation|deep-research|robotics)/i;
 		for (const id of Object.keys(this.catalog.providers).sort((a, b) => (a === homeProvider() ? -1 : b === homeProvider() ? 1 : 0))) {
-			for (const m of this.catalog.providers[id].models) candidates.push(refOf(id, m.id));
+			const models = [...this.catalog.providers[id].models];
+			const chat = models.filter((m) => !offChat.test(m.id));
+			(chat.length ? chat : models).sort((a, b) => a.id.length - b.id.length);
+			for (const m of chat.length ? chat : models) candidates.push(refOf(id, m.id));
 		}
 		for (const ref of candidates.filter(real)) {
 			try {
