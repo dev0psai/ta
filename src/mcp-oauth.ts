@@ -179,7 +179,7 @@ export async function login(server: string, mcpUrl: string, cfg: OAuthConfig = {
 			const r = await fetch(meta.registration_endpoint, {
 				method: "POST",
 				headers: { "Content-Type": "application/json", Accept: "application/json" },
-				body: JSON.stringify({ client_name: cfg.clientName ?? "tim-agent", redirect_uris: [redirect_uri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
+				body: JSON.stringify({ client_name: cfg.clientName ?? "ta", redirect_uris: [redirect_uri], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }),
 				signal: AbortSignal.timeout(30_000),
 			});
 			const j = (await r.json().catch(() => ({}))) as { client_id?: string; client_secret?: string; error_description?: string };
