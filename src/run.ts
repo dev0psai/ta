@@ -26,7 +26,7 @@ import {
 import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, homeProvider, DEFAULT_HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
 import { assess } from "./guard.ts";
 import { Hindsight, loadHindsight } from "./hindsight.ts";
-import { buildRegistry, thinkingUnexpressed } from "./model.ts";
+import { buildRegistry, pluginSpec, thinkingUnexpressed } from "./model.ts";
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
@@ -330,14 +330,12 @@ export class Runtime {
 				if (vm) {
 					const routed = await this.routeVirtual(vm, c as { messages: AgentMessage[] }, (opt as { reasoning?: string }).reasoning, (opt as { signal?: AbortSignal }).signal);
 					const hooksV = this.providerHooks();
-					for (const [k, v] of Object.entries(hooksV)) if (o2[k] === undefined && k !== "beforeProviderHeaders") o2[k] = v;
-					if (hooksV.beforeProviderHeaders) o2.headers = { ...(o2.headers as Record<string, string> | undefined), ...((await (hooksV.beforeProviderHeaders as () => Promise<Record<string, string>>)())) };
+					for (const [k, v] of Object.entries(hooksV)) if (o2[k] === undefined) o2[k] = v;
 					return routed.registry.streamSimple(routed.model, c, { ...o2, reasoning: routed.thinkingLevel === "off" ? undefined : routed.thinkingLevel } as never);
 				}
 				// The agent passes onPayload/onResponse as undefined; extension hooks fill them.
 				const hooks = this.providerHooks();
-				for (const [k, v] of Object.entries(hooks)) if (o2[k] === undefined && k !== "beforeProviderHeaders") o2[k] = v;
-				if (hooks.beforeProviderHeaders) o2.headers = { ...(o2.headers as Record<string, string> | undefined), ...((await (hooks.beforeProviderHeaders as () => Promise<Record<string, string>>)())) };
+				for (const [k, v] of Object.entries(hooks)) if (o2[k] === undefined) o2[k] = v;
 				this.warnThinking(m as never);
 				return this.models.streamSimple(m, c, o2 as never);
 			},
@@ -591,12 +589,12 @@ export class Runtime {
 				return cur === payload ? undefined : cur;
 			};
 		if (h.hasHandlers("before_provider_headers")) {
-			o.beforeProviderHeaders = async () => {
-				const headers: Record<string, string | null> = {};
+			// As in pi: handlers edit the request's own headers object in place (null removes a
+			// header) and that object goes on to the provider. pi-cursor-sdk keys its per-request
+			// state on the object's identity, so a copy would lose it.
+			o.transformHeaders = async (headers: Record<string, string | null>) => {
 				await h.emit("before_provider_headers", { headers });
-				const out: Record<string, string> = {};
-				for (const [k, v] of Object.entries(headers)) if (v !== null && v !== undefined) out[k] = String(v);
-				return out;
+				return headers;
 			};
 		}
 		if (h.hasHandlers("provider_stream_event"))
@@ -1356,8 +1354,27 @@ export class Runtime {
 			getProvider: (p: string) => (this.catalog.providers[p] ? { id: p, baseUrl: this.catalog.providers[p].baseUrl } : undefined),
 			refresh: async () => {
 				this.reloadProvider();
-				return { refreshed: Object.keys(this.catalog.providers) };
+				return { refreshed: Object.keys(this.catalog.providers), errors: new Map(), aborted: false };
 			},
+			// pi's ModelRegistry auth lookups (gemini-app /gemini-quota, cursor's catalog refresh):
+			// the provider's request auth from auth.json, OAuth refreshed when due.
+			getProviderAuth: async (provider: string) => {
+				const p = this.catalog.providers[provider];
+				if (!p) return undefined;
+				return this.registry(provider, p.models[0] ?? { id: "_" })
+					.getAuth(provider)
+					.catch(() => undefined);
+			},
+			getApiKeyForProvider: async (provider: string) => {
+				const p = this.catalog.providers[provider];
+				if (!p) return undefined;
+				try {
+					return (await this.registry(provider, p.models[0] ?? { id: "_" }).getAuth(provider))?.auth.apiKey;
+				} catch {
+					return undefined;
+				}
+			},
+			getRegisteredNativeProvider: (provider: string) => (this.catalog.providers[provider]?.plugin as { provider?: unknown } | undefined)?.provider,
 			// One-off completions (refusal-fallback's judge): any alias, own registry.
 			streamSimple: (m: { id: string; provider?: string }, context: unknown, opts?: unknown) => {
 				const { provider, spec } = this.resolveRef(m.id, m.provider);
@@ -1963,11 +1980,18 @@ function stable(v: unknown): string {
 }
 
 /** --append-system-prompt: each value is a file's contents when it names a file, else the text itself. */
-/** pi.registerProvider argument -> a models.json provider (only the shapes ta can talk). */
-function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
+/**
+ * pi.registerProvider argument -> a catalog provider. models.json-style registrations for an api
+ * ta bundles stay plain providers; one that brings its own transport or sign-in (streamSimple,
+ * oauth: kiro, gemini-app) or is a ready pi-ai Provider (cursor) is kept as a plugin provider
+ * (model.ts pluginSpec). Exported for tests.
+ */
+export function providerFromExtension(p: Record<string, unknown>): { id: string; spec: ProviderSpec } {
 	const id = String(p.id ?? p.name ?? "");
-	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: ta supports models.json-style providers ({ id, baseUrl, api, apiKey, models })");
-	if (id === homeProvider() || id === DEFAULT_HOME_PROVIDER) throw new Error(`pi.registerProvider: ${homeProvider()} comes from models.json`);
+	if (id && (id === homeProvider() || id === DEFAULT_HOME_PROVIDER)) throw new Error(`pi.registerProvider: ${homeProvider()} comes from models.json`);
+	const own = id ? pluginSpec(id, p) : undefined;
+	if (own) return { id, spec: own };
+	if (!id || !p.baseUrl) throw new Error("pi.registerProvider: ta supports models.json-style providers ({ id, baseUrl, api, apiKey, models }), providers with their own streamSimple/oauth, and pi-ai Provider objects");
 	const api = String(p.api ?? "openai-completions");
 	if (!(SUPPORTED_APIS as readonly string[]).includes(api)) throw new Error(`pi.registerProvider: api ${api} is not supported by ta`);
 	const models = ((p.models as Array<Record<string, unknown>>) ?? []).map((m) => ({ ...m, id: String(m.id) })) as ProviderSpec["models"];

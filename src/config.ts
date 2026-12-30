@@ -35,6 +35,12 @@ export interface ProviderSpec {
 	models: ModelSpec[];
 	/** pi-ai built-in provider (openai-codex, anthropic, ...) signed in through auth.json. */
 	builtin?: unknown;
+	/**
+	 * A provider an extension registered with its own transport (pi.registerProvider with
+	 * streamSimple and/or oauth: kiro, gemini-app; or a ready pi-ai Provider object: cursor).
+	 * Built into the registry by model.ts pluginProvider(); credentials come from auth.json.
+	 */
+	plugin?: Record<string, unknown>;
 }
 
 /** APIs ta can talk (pi-ai implementations it bundles). */

@@ -2,6 +2,22 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.17
+
+- **Provider packages load and are used:** `pi-provider-kiro`, `pi-cursor-sdk` and `pi-gemini-app`
+  (pi packages that bring their own API, sign-in and token refresh) work in ta. A session on
+  `kiro/auto`, `cursor/auto` or `gemini-app/gemini-auto` now runs on that provider with its
+  auth.json credential. Before, those plugins failed to load and the session ran on the home
+  provider's `main` instead, so the work was billed to the wrong quota.
+  - `@earendil-works/pi-ai` (import-only exports) and `typebox/value` subpaths resolve for plugins.
+  - `pi.registerProvider` takes pi's provider config with `streamSimple`/`oauth`, and ready pi-ai
+    Provider objects.
+  - `before_provider_headers` handlers edit the request's own headers object, as in pi.
+  - The pi-coding-agent values these packages import (`DynamicBorder`, `getAgentDir`, `parseArgs`,
+    `getShellConfig`, `convertToLlm`, the built-in tool definitions, ...) are provided.
+  - Plugins' `ctx.modelRegistry` has `getApiKeyForProvider`, `getProviderAuth`,
+    `getRegisteredNativeProvider`.
+
 ## 0.9.16
 
 - Same as 0.9.15 (its release stopped on a Windows-only test path bug; the code is unchanged).

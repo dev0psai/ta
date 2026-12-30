@@ -51,6 +51,22 @@ export const theme = {
 };
 
 // ---- module aliasing: the package names plugins import -> ours ------------
+/**
+ * URL of one of ta's own packages. pi-ai and pi-agent-core export only an "import" condition, so
+ * require.resolve fails on them (ERR_PACKAGE_PATH_NOT_EXPORTED) and every plugin importing
+ * @earendil-works/pi-ai (kiro, cursor-sdk, gemini-app) failed to load; import.meta.resolve
+ * follows the ESM conditions.
+ */
+function resolveOwn(req: NodeJS.Require, spec: string): string | undefined {
+	try {
+		return pathToFileURL(req.resolve(spec)).href;
+	} catch {}
+	try {
+		return import.meta.resolve(spec);
+	} catch {
+		return undefined;
+	}
+}
 let hooksInstalled = false;
 function installAliases(): void {
 	if (hooksInstalled) return;
@@ -66,9 +82,7 @@ function installAliases(): void {
 		inside = true;
 		let url: string | undefined;
 		try {
-			url = pathToFileURL(req.resolve(spec)).href;
-		} catch {
-			url = undefined;
+			url = resolveOwn(req, spec);
 		} finally {
 			inside = false;
 		}
@@ -93,7 +107,10 @@ function installAliases(): void {
 	registerHooks({
 		resolve(specifier, context, next) {
 			if (inside) return next(specifier, context);
-			const target = map[specifier] ?? (specifier.startsWith("@earendil-works/") || specifier === "typebox" ? specifier : undefined);
+			// Subpaths too ("typebox/value", "@sinclair/typebox/value"): plugins resolve from their own
+			// folder, which has no copy of the package.
+			const sub = /^@sinclair\/typebox(\/.*)?$/.exec(specifier);
+			const target = map[specifier] ?? (sub ? `typebox${sub[1] ?? ""}` : specifier.startsWith("@earendil-works/") || specifier === "typebox" || specifier.startsWith("typebox/") ? specifier : undefined);
 			// pi-coding-agent itself: plugins import only types from it (stripped),
 			// but a value import gets an empty module rather than a crash.
 			if (specifier === "@mariozechner/pi-coding-agent" || specifier === "@earendil-works/pi-coding-agent") {
@@ -124,11 +141,8 @@ async function importPlugin(f: string): Promise<Record<string, unknown>> {
 			// reuses ta's already-loaded pi-tui / pi-ai / typebox instead of compiling second copies.
 			const req = createRequire(import.meta.url);
 			const at = (spec: string) => {
-				try {
-					return req.resolve(spec);
-				} catch {
-					return undefined;
-				}
+				const url = resolveOwn(req, spec);
+				return url ? fileURLToPath(url) : undefined;
 			};
 			const alias: Record<string, string> = {};
 			for (const [from, to] of Object.entries({
