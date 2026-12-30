@@ -536,6 +536,18 @@ export async function runTui(
 		transcript.addChild(new Text(s, PAD, 0));
 		tui.requestRender();
 	};
+	/** Last error text shown in this tab (attached to a /bug report) and whether /bug was suggested. */
+	let lastError: string | undefined;
+	let bugHinted = false;
+	const showError = (msg: string) => {
+		lastError = msg;
+		note(red(`error: ${msg}`));
+		// Anything that is not a known user/environment failure may be a ta bug: offer /bug once.
+		if (!bugHinted && isStrangeError(msg)) {
+			bugHinted = true;
+			note(gray("if this looks like a ta problem, /bug will attach this error and the last messages"));
+		}
+	};
 	// inline images (terminal.showImages, terminal.imageWidthCells): Kitty / iTerm2 / Ghostty
 	// draw the picture; other terminals get a one-line placeholder from pi-tui.
 	const termSettings = (ps.terminal ?? {}) as { showImages?: boolean; imageWidthCells?: number; imageHeightCells?: number };
@@ -1394,18 +1406,6 @@ export async function runTui(
 
 	// ---- input handling -------------------------------------------------------
 	let running = false;
-	/** Last error text shown in this tab (attached to a /bug report) and whether /bug was suggested. */
-	let lastError: string | undefined;
-	let bugHinted = false;
-	const showError = (msg: string) => {
-		lastError = msg;
-		note(red(`error: ${msg}`));
-		// Anything that is not a known user/environment failure may be a ta bug: offer /bug once.
-		if (!bugHinted && isStrangeError(msg)) {
-			bugHinted = true;
-			note(gray("if this looks like a ta problem, /bug will attach this error and the last messages"));
-		}
-	};
 	let lastCtrlC = 0;
 	let lastEsc = 0;
 	let exitResolve!: (code: number) => void;
