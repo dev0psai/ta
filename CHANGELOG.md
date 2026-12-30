@@ -2,6 +2,13 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.10
+
+- **Fixed: resuming a session that contains an old error message crashed at start** ("Cannot access
+  'showError' before initialization", exit 1). The `/bug` hint's `showError` was defined after the
+  transcript replay that calls it; it is now defined before. Tabs that failed to reopen after
+  `/update` to 0.9.9 need `ta --session <id>` once.
+
 ## 0.9.9
 
 - **Fixed: an update could delete the Homebrew keg a running tab still loaded from.** A tab started

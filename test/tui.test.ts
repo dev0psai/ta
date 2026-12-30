@@ -95,3 +95,11 @@ test("key releases (kitty flag 2) do not fire shortcuts a second time (Ctrl+V pa
 	const listener = src.slice(start);
 	assert.ok(listener.indexOf("isKeyRelease(data)") < listener.indexOf("isAction(data"), "releases dropped before any binding");
 });
+
+test("showError is defined before the transcript replay that calls it (0.9.9 crashed on resume)", async () => {
+	const src = (await import("node:fs")).readFileSync(new URL("../src/tui.ts", import.meta.url), "utf8");
+	const def = src.indexOf("const showError = (msg: string) => {");
+	const firstUse = src.indexOf("showError(m.errorMessage");
+	assert.ok(def > 0 && firstUse > 0, "both present");
+	assert.ok(def < firstUse, "a resumed session with an old error message is replayed before input handling runs");
+});
