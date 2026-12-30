@@ -139,7 +139,8 @@ export function pluginProvider(id: string, p: ProviderSpec) {
 	const plugin = p.plugin as PluginProvider;
 	if (plugin.provider) return plugin.provider;
 	const api = plugin.api ?? p.api ?? "openai-completions";
-	const streams = { stream: (plugin.stream ?? plugin.streamSimple)!, streamSimple: plugin.streamSimple! };
+	// Sign-in only (kimi-coder: oauth + openai-completions): ta's bundled transport for that api.
+	const streams = plugin.streamSimple ? { stream: (plugin.stream ?? plugin.streamSimple)!, streamSimple: plugin.streamSimple } : apis[api as keyof typeof apis]();
 	return createProvider({
 		id,
 		name: p.name ?? id,
