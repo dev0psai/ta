@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 # InstallerUrl/InstallerSha256: the release asset of dev0psai/ta (ta-X.Y.Z-setup.exe.sha256 there).
 PackageIdentifier: DevOpsAI.ta
-PackageVersion: 0.9.28
+PackageVersion: 0.9.29
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -13,7 +13,7 @@ InstallerSwitches:
 AppsAndFeaturesEntries:
 - DisplayName: ta (tim-agent)
   Publisher: DevOpsAI
-  DisplayVersion: 0.9.28
+  DisplayVersion: 0.9.29
 InstallationMetadata:
   DefaultInstallLocation: '%LOCALAPPDATA%\Programs\ta'
 Dependencies:
@@ -21,7 +21,7 @@ Dependencies:
   - PackageIdentifier: OpenJS.NodeJS.LTS
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/dev0psai/ta/releases/download/v0.9.28/ta-0.9.28-setup.exe
-  InstallerSha256: C407559752B45ACF80C8202E4745CDF3784D79D64D5CBDF6D54E12C5E0891329
+  InstallerUrl: https://github.com/dev0psai/ta/releases/download/v0.9.29/ta-0.9.29-setup.exe
+  InstallerSha256: 0B85F9F505CB1B4C7FF62C5A693E7E08BC500D2F04DFB2659A2851E557B98062
 ManifestType: installer
 ManifestVersion: 1.28.0
