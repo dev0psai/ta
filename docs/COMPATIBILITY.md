@@ -39,3 +39,31 @@ kept working, and their removal was its own release (0.9.0).
 `--help`, the built-in slash commands, the `ctx.ui` extension methods, session format version and
 the environment compatibility map. A pull request that changes one of those fails that test on
 purpose, so the change is a decision rather than an accident.
+
+## pi's models.json, field by field (0.9.24)
+
+From pi 1.10's `docs/models-configuration.md`. ✓ = read and sent as pi does.
+
+| field | ta | note |
+|---|---|---|
+| provider `baseUrl`, `api`, `name`, `models` | ✓ | apis: openai-completions, anthropic-messages, google-generative-ai |
+| provider `apiKey` | ✓ | literal, `$NAME`, `${NAME}`, `$$`, `!command`, bare `NAME` |
+| provider `headers` | ✓ | values like apiKey (`!command` not run for headers) |
+| provider `authHeader` | ✓ | |
+| provider `compat` | ✓ | |
+| provider `modelOverrides` | ✓ | on listed models and on built-in providers |
+| provider `oauth` | – | `"radius"` only in pi; sign in with `ta auth login radius` |
+| entry for a built-in provider without models | ✓ | `baseUrl` (proxy), `headers`, `compat`, `modelOverrides`, `authHeader` |
+| model `id`, `name`, `reasoning`, `input`, `contextWindow`, `maxTokens` | ✓ | |
+| model `api`, `baseUrl`, `headers`, `compat` | ✓ | |
+| model `thinkingLevelMap` | ✓ | `"off": null` models get their lowest level for `--thinking off` |
+| model `cost`, `inputLimits`, `promptCache`, `samplingParams`, `samplingParamsByThinkingLevel` | ✓ | passed to pi-ai, which applies them |
+| built-in provider key from its environment variable | ✓ | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, … |
+
+## pi's settings.json keys ta does not read
+
+`cacheWarming`, `notices.cacheMisses`, `notices.cacheWarming`, `notices.compactionCosts`,
+`notices.reasoningDrops`, `warnings.anthropicExtraUsage` (no cache warming or per-request cost
+notices in ta), `codemode.inlineBudget` (ta's codemode lists every tool), `collapseChangelog`,
+`enableAnalytics` (ta sends no analytics), `selfUpdateCommand` (ta update knows brew, npm and the
+Windows installer). Every other key in pi 1.10's settings reference is read.

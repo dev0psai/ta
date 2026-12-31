@@ -46,7 +46,7 @@ export function isStrangeError(message: string): boolean {
 		/econnrefused|econnreset|etimedout|enotfound|eai_again|ehostunreach|enetunreach|ecconn|fetch failed|network|socket hang up|connection (error|closed|reset|refused)|timed out|timeout/,
 		/abort|cancel/,
 		/api.?key|unauthorized|not logged in|auth login|authentication/,
-		/no such model|model .* not found|unknown model|provider .* not found|not found in .*models\.json/,
+		/no such model|model .* not found|unknown model|provider .* not found|provider .* is not configured|not found in .*models\.json/,
 		/already open in another|session .* is open/,
 		/no session|session .* not found/,
 	];

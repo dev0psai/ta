@@ -2,6 +2,29 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.24
+
+pi's `models.json` and `settings.json` checked field by field (docs/COMPATIBILITY.md has the table):
+
+- **Built-in providers from the environment** (as in pi): `OPENROUTER_API_KEY=… ta`,
+  `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, … work without `ta auth login`. Before, ta crashed with
+  "Cannot read properties of undefined (reading 'models')".
+- `-m <provider>/<model>` for a provider that is not set up says so, and how to set it up.
+- **Provider `headers` are sent.** pi-ai only sends model headers, so models.json provider headers
+  were silently dropped. Header values take `$NAME` / `${NAME}` like `apiKey`.
+- **`authHeader: true`** sends the key as `Authorization: Bearer`.
+- **Model fields** passed through: `headers`, `api` and `baseUrl` per model, `cost`,
+  `inputLimits`, `promptCache`, `samplingParams`, `samplingParamsByThinkingLevel`, `compat` on
+  non-OpenAI apis.
+- **`modelOverrides`** change metadata of listed models; an entry for a built-in provider with no
+  models of its own adjusts it: `"anthropic": { "baseUrl": "https://proxy…" }` routes it through a
+  proxy, plus `headers`, `compat`, `modelOverrides`.
+- Settings: `npmCommand` (for `ta install`; npm `.cmd` shims on Windows now run),
+  `branchSummary.skipPrompt`.
+- Session format: checked-in sessions written by pi 1.10, ta 0.8.83, 0.9.0 and 0.9.23
+  (`test/fixtures/sessions`) read into the same conversation and resume; one file has every entry
+  type (compaction, branch_summary, context_edit, custom, custom_message, label).
+
 ## 0.9.23
 
 - **models.json `apiKey` follows pi's syntax:** `$NAME` and `${NAME}` (anywhere in the value), `$$`

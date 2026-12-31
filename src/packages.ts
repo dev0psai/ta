@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { piSettings } from "./config.ts";
 import { pluginSpecs, savePluginSpecs } from "./pi-ext.ts";
 import { configDir } from "./user-settings.ts";
 import { parseJson } from "./jsonfile.ts";
@@ -23,7 +24,20 @@ export function packageName(source: string): string {
 }
 
 function sh(cmd: string, args: string[], cwd?: string): string {
-	return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300_000 });
+	// settings.json "npmCommand" (pi): ["pnpm"] or ["mise", "exec", "node@22", "--", "npm"].
+	if (cmd === "npm") {
+		const [c, ...pre] = npmCommand();
+		cmd = c!;
+		args = [...pre, ...args];
+	}
+	// Windows: npm/pnpm are .cmd shims that execFile cannot start without a shell.
+	return execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300_000, shell: process.platform === "win32" && !/\.exe$/i.test(cmd) });
+}
+
+/** pi's settings "npmCommand": command and leading arguments for npm (default ["npm"]). */
+export function npmCommand(env: NodeJS.ProcessEnv = process.env): string[] {
+	const v = (piSettings(env) as { npmCommand?: unknown }).npmCommand;
+	return Array.isArray(v) && v.length && v.every((x) => typeof x === "string") ? (v as string[]) : ["npm"];
 }
 
 /** The plugin spec ta loads for an installed package. */

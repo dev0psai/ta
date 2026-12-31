@@ -10,10 +10,14 @@ list is conditions rather than dates.
       except `context_with_system` and `cache_warming_decision`, which have nothing to fire on).
 - [ ] **Surface tests green for a full cycle** (`test/surface.test.ts`): package/bin, `--help`
       flags, slash commands, `ctx.ui` methods, session v3 header, env mapping.
-- [ ] **Session format frozen**: v3 files written by pi and by 0.8/0.9 releases read identically
-      (a test with a checked-in sample per era).
+- [x] **Session format frozen**: v3 files written by pi and by 0.8/0.9 releases read identically
+      (a test with a checked-in sample per era): `test/session-eras.test.ts` (0.9.24).
 - [ ] **Update path proven from the previous release**: 0.9.x → 1.0 by `ta update` on brew, npm and
       the Windows installer, including from an old `tim-agent` install (the 0.9.0 rename bridge).
+      Done (2026-12-31): npm 0.8.83 → 0.9.23 and 0.9.0 → 0.9.23; brew 0.9.x → 0.9.23 (every release);
+      Windows installer 0.9.x → 0.9.23 (x670); 25 running tabs 0.9.9/0.9.10/0.9.13 → 0.9.23 by
+      `/update` with their sessions. Not possible: `tim-agent` ≤ 0.8.82 looks for releases on the
+      archived `bikboy/tim-agent` (404); those installs reinstall once (MIGRATION.md).
 - [ ] **No open bug that loses data** (sessions, settings, credentials).
 - [ ] **Distribution reachable without us**: Homebrew tap live, winget accepted (PR 520860), and
       ideally homebrew-core (needs repo age + stars).
