@@ -62,3 +62,12 @@ test("force (/version) skips the cache and ignores TA_UPDATE_CHECK=0", async () 
 	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.7.9"], undefined, true))?.version, "0.7.9");
 	assert.equal((await checkUpdate("0.7.8", e, [async () => "v0.8.0"], undefined, true))?.version, "0.8.0", "not served from cache");
 });
+
+test("/update restarts on a newer installed version without asking GitHub", async () => {
+	const { readFileSync } = await import("node:fs");
+	const src = readFileSync(new URL("../src/tui.ts", import.meta.url), "utf8");
+	const block = src.slice(src.indexOf('case "update": {'), src.indexOf('case "version": {'));
+	const local = block.indexOf("compareVersions(mine.version, version) > 0");
+	assert.ok(local > 0, "compares the installed package with the running version");
+	assert.ok(!block.slice(0, block.indexOf("selfUpdate(")).includes("latestRelease("), "no GitHub lookup before the local check");
+});

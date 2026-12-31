@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.28
+
+- **`/update` restarts on a newer installed version without asking GitHub.** When another tab or
+  brew already installed a newer ta, the tab reopens on it right away. Before, it first looked up
+  the latest release, and with GitHub's anonymous API limit used up (60 an hour; many tabs
+  updating at once, no `gh` login) it failed with "could not find the latest release" although
+  the new version was already on disk.
+
 ## 0.9.27
 
 - **A pasted picture (Ctrl+V) is shown right away** in the transcript, drawn like sent pictures,
