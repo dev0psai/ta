@@ -24,6 +24,8 @@ pi's `models.json` and `settings.json` checked field by field (docs/COMPATIBILIT
 - Session format: checked-in sessions written by pi 1.10, ta 0.8.83, 0.9.0 and 0.9.23
   (`test/fixtures/sessions`) read into the same conversation and resume; one file has every entry
   type (compaction, branch_summary, context_edit, custom, custom_message, label).
+- Dependencies: `ws` 8.23.4 (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525; reached through the
+  OpenAI and Google SDKs).
 
 ## 0.9.23
 
