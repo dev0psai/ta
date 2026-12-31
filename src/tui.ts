@@ -2352,7 +2352,8 @@ export async function runTui(
 			r(text || undefined);
 			return;
 		}
-		if (!text) return;
+		// Enter on an empty editor sends pasted pictures on their own.
+		if (!text && !pendingImages.length) return;
 		// First run: nothing to talk to yet. Slash commands still work (/login, /model, /bug, ...).
 		if (rt.unconfigured && (!text.startsWith("/") || leadingPath(text, opts.cwd))) {
 			// Nothing to send to yet: explain instead of queueing the message (the editor is cleared,
@@ -2360,7 +2361,7 @@ export async function runTui(
 			note(yellow(`no model configured yet: /login to sign in, or add a provider to models.json (README, First run)`));
 			return;
 		}
-		editor.addToHistory?.(text);
+		if (text) editor.addToHistory?.(text);
 		editor.setText("");
 		// A prompt that starts with a path (a file dragged into the terminal) is a prompt, not a command.
 		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:") && !leadingPath(text, opts.cwd)) {
@@ -2421,6 +2422,10 @@ export async function runTui(
 			}
 			return;
 		}
+		if (running && !text) {
+			note(gray("pictures stay attached: they go with your next message once this run ends"));
+			return;
+		}
 		if (running) {
 			const msg = { role: "user", content: text, timestamp: Date.now() } as AgentMessage;
 			if (followUp) rt.agent.followUp(msg);
@@ -2432,8 +2437,10 @@ export async function runTui(
 		const att = expandAttachments(text, opts.cwd);
 		const images = [...pendingImages, ...att.images];
 		pendingImages = [];
-		userBlock(`${text}${att.files.length || images.length ? ` ${gray(`(${[att.files.length ? `${att.files.length} file${att.files.length > 1 ? "s" : ""}` : "", images.length ? `${images.length} image${images.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ")} attached)`)}` : ""}`);
-		imageBlocks(images);
+		const what = [att.files.length ? `${att.files.length} file${att.files.length > 1 ? "s" : ""}` : "", images.length ? `${images.length} image${images.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+		userBlock(text ? `${text}${what ? ` ${gray(`(${what} attached)`)}` : ""}` : gray(`(${what})`));
+		// Pasted pictures were drawn when pasted; @file ones are drawn now.
+		imageBlocks(att.images);
 		await run(att.text, images);
 	};
 
@@ -2596,7 +2603,10 @@ export async function runTui(
 				const img = bytes ? imageBlock(bytes) : undefined;
 				if (img) {
 					pendingImages.push(img);
-					note(gray(`image attached (${Math.round((img.data.length * 3) / 4 / 1024)} KB) - sent with your next message`));
+					// Shown right away (as sent pictures are), then a short note; Enter sends it,
+					// with or without text.
+					imageBlocks([img]);
+					note(gray(`image attached (${Math.round((img.data.length * 3) / 4 / 1024)} KB): Enter sends it, with your message or alone`));
 				} else {
 					const t = clip ? await clip.getText().catch(() => undefined) : undefined;
 					if (t) {
