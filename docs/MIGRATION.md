@@ -5,11 +5,13 @@ the rest of this page is for scripts and setups that still use the old names.
 
 ## If you are on an old install
 
-- **tim-agent 0.8.75 – 0.8.82** (brew or npm): `tim-agent update` (or `/update` in a session) moves
-  the install to the `ta` package and the `dev0psai/ta` tap by itself.
-- **tim-agent 0.8.74 or older, or anything from before 0.8.81/0.9.0**: its own updater can no longer
-  fetch a release (the old repo is archived and the assets are named `ta-*.tgz`). Restart once on
-  the new install:
+- **ta 0.8.83 or newer** (brew, npm or the Windows installer): `ta update` (or `/update` in a
+  session) goes straight to the newest release. Tested 2026-12-31: npm 0.8.83 → 0.9.23 and
+  0.9.0 → 0.9.23, brew and Windows from 0.9.x.
+- **tim-agent 0.8.82 or older**: its own updater can no longer fetch a release. It asks the
+  archived `bikboy/tim-agent` repo (now 404), and its fallback finds a release whose assets are
+  named `ta-*.tgz`, which it does not look for ("no assets match the file pattern"; tested from
+  0.8.77). Install once on the new name:
   ```bash
   # macOS / Linux
   brew install dev0psai/ta/ta

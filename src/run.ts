@@ -3,7 +3,7 @@
 
 import { join } from "node:path";
 import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, getCurrentSystemPrompt, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai";
+import { getCurrentSystemMessage, getCurrentSystemPrompt, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError, type Provider } from "@earendil-works/pi-ai";
 import {
 	type CompactionSettings,
 	estimateContextTokens,
@@ -26,7 +26,7 @@ import {
 import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, homeProvider, DEFAULT_HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
 import { assess } from "./guard.ts";
 import { Hindsight, loadHindsight } from "./hindsight.ts";
-import { buildRegistry, pluginSpec, thinkingUnexpressed } from "./model.ts";
+import { buildRegistry, pluginSpec, resolveHeaders, thinkingUnexpressed } from "./model.ts";
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
@@ -1559,7 +1559,12 @@ export class Runtime {
 		if (this.o.llamaProvider && !this.catalog.providers["llama.cpp"]) this.catalog.providers["llama.cpp"] = this.o.llamaProvider;
 		for (const b of this.o.builtinProviders ?? []) {
 			if (this.catalog.providers[b.id]) continue;
-			this.catalog.providers[b.id] = { baseUrl: "", name: b.name, models: b.models, builtin: b.provider };
+			// models.json may adjust a signed-in provider without listing models (pi: baseUrl to
+			// route it through a proxy, compat, headers, authHeader, modelOverrides).
+			const o = this.catalog.overrides?.[b.id];
+			const provider = o ? overrideBuiltin(b.provider as Provider, o) : b.provider;
+			const models = o ? (provider as Provider).getModels().map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, maxTokens: m.maxTokens, reasoning: m.reasoning, input: m.input as Array<"text" | "image"> })) : b.models;
+			this.catalog.providers[b.id] = { baseUrl: "", name: b.name, models, builtin: provider };
 		}
 	}
 
@@ -1685,6 +1690,14 @@ export class Runtime {
 	resolveRef(ref: string, provider?: string): { provider: string; spec: ModelSpec } {
 		const r = parseRef(this.catalog, normalizeModelId(ref), provider);
 		const p = this.catalog.providers[r.provider];
+		if (!p) {
+			// "openrouter/x" with openrouter not set up falls through to the home provider; name
+			// the provider the user wrote, not "litellm".
+			const named = ref.includes("/") ? ref.slice(0, ref.indexOf("/")) : r.provider;
+			const known = Object.keys(this.catalog.providers);
+			const hint = PROVIDER_ENV_KEYS[named] ? ` Sign in with \`ta auth login ${named}\` or set ${PROVIDER_ENV_KEYS[named].join(" / ")}.` : " Add it to models.json or sign in with `ta auth login`.";
+			throw new Error(`model ${ref}: provider ${named} is not configured (${known.length ? `configured: ${known.join(", ")}` : "none yet"}).${hint}`);
+		}
 		return { provider: r.provider, spec: p.models.find((m) => m.id === r.id) ?? { id: r.id } };
 	}
 
@@ -1717,7 +1730,7 @@ export class Runtime {
 	}
 
 	private registry(provider: string, spec: ModelSpec) {
-		return buildRegistry(this.catalog, (p) => this.keyFor(p), [{ provider, spec }], this.credentials);
+		return buildRegistry(this.catalog, (p) => this.keyFor(p), [{ provider, spec }], this.credentials, this.o.env);
 	}
 
 	/** Resume command for OSC 7577 (compatible flags). */
@@ -2162,8 +2175,98 @@ function piModelThinking(env: NodeJS.ProcessEnv, provider: string, id: string): 
 }
 
 /** pi-ai providers that auth.json has a credential for (/login): their models join the catalog. */
+/**
+ * A signed-in (pi-ai) provider adjusted by a models.json entry without models of its own, as pi's
+ * provider-composer does: baseUrl (route through a proxy), compat and headers on every model,
+ * modelOverrides per model id, authHeader (send the key as "Authorization: Bearer").
+ */
+export function overrideBuiltin(p: Provider, o: ProviderSpec): Provider {
+	const x = o as ProviderSpec & { modelOverrides?: Record<string, Record<string, unknown>>; authHeader?: boolean };
+	const headers = resolveHeaders(o.headers);
+	const adjust = <M extends { id: string; baseUrl?: string; headers?: unknown; compat?: unknown; type?: string }>(m: M): M => {
+		const chat = !m.type || m.type === "chat";
+		const ov = chat ? x.modelOverrides?.[m.id] : undefined;
+		return {
+			...m,
+			...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
+			...(chat && o.compat ? { compat: { ...((m.compat as object) ?? {}), ...o.compat } } : {}),
+			...(headers ? { headers: { ...((m.headers as object) ?? {}), ...headers } } : {}),
+			...(ov ? { ...ov, id: m.id, ...(ov.headers ? { headers: { ...((m.headers as object) ?? {}), ...headers, ...resolveHeaders(ov.headers as Record<string, string>) } } : {}), ...(ov.compat ? { compat: { ...((m.compat as object) ?? {}), ...(o.compat ?? {}), ...(ov.compat as object) } } : {}) } : {}),
+		};
+	};
+	const apiKey = p.auth.apiKey;
+	const auth =
+		x.authHeader && apiKey
+			? {
+					...p.auth,
+					apiKey: {
+						...apiKey,
+						resolve: async (ctx: Parameters<typeof apiKey.resolve>[0]) => {
+							const r = await apiKey.resolve(ctx);
+							const key = r?.auth.apiKey;
+							return r && key ? { ...r, auth: { ...r.auth, headers: { ...(r.auth.headers ?? {}), Authorization: `Bearer ${key}` } } } : r;
+						},
+					},
+				}
+			: p.auth;
+	return {
+		...p,
+		...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
+		auth,
+		getModels: () => p.getModels().map(adjust),
+		...(p.getAllModels ? { getAllModels: () => p.getAllModels!().map(adjust as never) } : {}),
+	} as Provider;
+}
+
+/**
+ * Environment variables pi-ai's built-in providers read their key from (pi-ai env-api-keys.js,
+ * not exported). As in pi, a provider whose variable is set works without `ta auth login`.
+ */
+export const PROVIDER_ENV_KEYS: Record<string, string[]> = {
+	anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"],
+	"github-copilot": ["COPILOT_GITHUB_TOKEN"],
+	"ant-ling": ["ANT_LING_API_KEY"],
+	openai: ["OPENAI_API_KEY"],
+	azure: ["AZURE_OPENAI_API_KEY"],
+	nvidia: ["NVIDIA_API_KEY"],
+	deepseek: ["DEEPSEEK_API_KEY"],
+	google: ["GEMINI_API_KEY"],
+	"google-vertex": ["GOOGLE_CLOUD_API_KEY"],
+	groq: ["GROQ_API_KEY"],
+	cerebras: ["CEREBRAS_API_KEY"],
+	xai: ["XAI_API_KEY"],
+	radius: ["RADIUS_API_KEY"],
+	openrouter: ["OPENROUTER_API_KEY"],
+	"vercel-ai-gateway": ["AI_GATEWAY_API_KEY"],
+	zai: ["ZAI_API_KEY"],
+	"zai-coding-cn": ["ZAI_CODING_CN_API_KEY"],
+	mistral: ["MISTRAL_API_KEY"],
+	minimax: ["MINIMAX_API_KEY"],
+	"minimax-cn": ["MINIMAX_CN_API_KEY"],
+	moonshotai: ["MOONSHOT_API_KEY"],
+	"moonshotai-cn": ["MOONSHOT_API_KEY"],
+	huggingface: ["HF_TOKEN"],
+	fireworks: ["FIREWORKS_API_KEY"],
+	together: ["TOGETHER_API_KEY"],
+	baseten: ["BASETEN_API_KEY"],
+	opencode: ["OPENCODE_API_KEY"],
+	"opencode-go": ["OPENCODE_API_KEY"],
+	"kimi-coding": ["KIMI_API_KEY"],
+	meta: ["META_API_KEY"],
+	"cloudflare-workers-ai": ["CLOUDFLARE_API_KEY"],
+	"cloudflare-ai-gateway": ["CLOUDFLARE_API_KEY"],
+	xiaomi: ["XIAOMI_API_KEY"],
+};
+
+/** Built-in providers usable from the environment alone (their key variable is set). */
+export function envProviderIds(env: NodeJS.ProcessEnv): string[] {
+	return Object.entries(PROVIDER_ENV_KEYS)
+		.filter(([, vars]) => vars.some((v) => !!env[v]))
+		.map(([id]) => id);
+}
+
 export async function signedInBuiltins(env: NodeJS.ProcessEnv, log?: (m: string) => void): Promise<NonNullable<RunOptions["builtinProviders"]>> {
-	const ids = Object.keys(readAuth(env));
+	const ids = [...new Set([...Object.keys(readAuth(env)), ...envProviderIds(env)])];
 	if (!ids.length || env.TA_BUILTIN_PROVIDERS === "0") return [];
 	// Only the providers auth.json names are loaded (each is a module plus its JSON model list;
 	// loading all ~40 of them at every tab start cost ~5 MB and tens of ms, usually for nothing).

@@ -4,28 +4,46 @@ import { createModels, createProvider, type Api, type Credential, type Credentia
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { type Catalog, homeProvider, type ModelSpec, type ProviderSpec, SUPPORTED_APIS } from "./config.ts";
+import { type Catalog, expandConfigValue, homeProvider, type ModelSpec, type ProviderSpec, SUPPORTED_APIS } from "./config.ts";
 
 const apis = { "openai-completions": openAICompletionsApi, "anthropic-messages": anthropicMessagesApi, "google-generative-ai": googleGenerativeAIApi } as const;
 
+/** Model fields pi's models.json passes through to pi-ai as they are (models-configuration.md). */
+const PASS_THROUGH = ["thinkingLevelMap", "inputLimits", "promptCache", "samplingParams", "samplingParamsByThinkingLevel"] as const;
+
+/** Header values resolve like apiKey (pi): `$NAME`, `${NAME}`, literal. `!command` is not run here. */
+export function resolveHeaders(h: Record<string, string> | undefined, env: NodeJS.ProcessEnv = process.env): Record<string, string> | undefined {
+	if (!h) return undefined;
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(h)) out[k] = typeof v === "string" && !v.startsWith("!") ? expandConfigValue(v, env, `header ${k}`) : v;
+	return out;
+}
+
 export function toModel(p: ProviderSpec, spec: ModelSpec, providerId = homeProvider()): Model<"openai-completions"> {
-	const api = (p.api ?? "openai-completions") as keyof typeof apis;
+	const s = spec as ModelSpec & Record<string, unknown>;
+	// A model may name its own api / baseUrl (pi: "Overrides the provider api/baseUrl").
+	const api = ((s.api as string | undefined) ?? p.api ?? "openai-completions") as keyof typeof apis;
+	// Provider headers then the model's own (pi-ai sends model.headers; provider.headers is unused).
+	const headers = p.headers || s.headers ? { ...resolveHeaders(p.headers), ...resolveHeaders(s.headers as Record<string, string> | undefined) } : undefined;
+	const extra: Record<string, unknown> = {};
+	for (const k of PASS_THROUGH) if (s[k] !== undefined) extra[k] = s[k];
 	return {
 		id: spec.id,
 		name: spec.name ?? spec.id,
 		api,
 		provider: providerId,
-		baseUrl: p.baseUrl,
+		baseUrl: (s.baseUrl as string | undefined) ?? p.baseUrl,
 		reasoning: spec.reasoning ?? true,
 		input: spec.input ?? ["text"],
-		cost: (spec as { cost?: unknown }).cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		cost: (s.cost as unknown) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: spec.contextWindow ?? 131_072,
 		maxTokens: spec.maxTokens ?? 16_384,
-		// pi's models.json "thinkingLevelMap": which /thinking levels exist (null = not offered,
-		// e.g. "off": null for a model that must think) and the value sent for each.
-		...((spec as { thinkingLevelMap?: object }).thinkingLevelMap ? { thinkingLevelMap: (spec as { thinkingLevelMap?: object }).thinkingLevelMap } : {}),
+		// thinkingLevelMap: which /thinking levels exist (null = not offered, e.g. "off": null for a
+		// model that must think) and the value sent; plus input limits, prompt cache and sampling.
+		...extra,
+		...(headers ? { headers } : {}),
 		// LiteLLM and most OpenAI-compatible routers reject `store`; models.json compat wins.
-		...(api === "openai-completions" ? { compat: { supportsStore: false, ...(p.compat ?? {}), ...((spec as { compat?: object }).compat ?? {}) } } : (p.compat ? { compat: p.compat } : {})),
+		...(api === "openai-completions" ? { compat: { supportsStore: false, ...(p.compat ?? {}), ...((s.compat as object | undefined) ?? {}) } } : p.compat || s.compat ? { compat: { ...(p.compat ?? {}), ...((s.compat as object | undefined) ?? {}) } } : {}),
 	} as Model<"openai-completions">;
 }
 
@@ -163,8 +181,28 @@ export function pluginProvider(id: string, p: ProviderSpec) {
  * that provider is picked. `extra` adds models models.json does not list
  * (router aliases) to their provider.
  */
-export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string | Promise<string>, extra: Array<{ provider: string; spec: ModelSpec }> = [], credentials?: CredentialStore) {
-	const models = createModels(credentials ? { credentials } : undefined);
+export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string | Promise<string>, extra: Array<{ provider: string; spec: ModelSpec }> = [], credentials?: CredentialStore, env?: NodeJS.ProcessEnv) {
+	// Built-in providers read their key variable (OPENROUTER_API_KEY, ...) through the auth
+	// context: ta's env (tests, rpc hosts), falling back to the process environment.
+	const authContext = env
+		? {
+				env: async (name: string) => {
+					const v = env[name] ?? process.env[name];
+					return typeof v === "string" && v.trim() ? v : undefined;
+				},
+				fileExists: async (path: string) => {
+					const { access } = await import("node:fs/promises");
+					const { homedir } = await import("node:os");
+					try {
+						await access(path.startsWith("~") ? homedir() + path.slice(1) : path);
+						return true;
+					} catch {
+						return false;
+					}
+				},
+			}
+		: undefined;
+	const models = createModels({ ...(credentials ? { credentials } : {}), ...(authContext ? { authContext } : {}) });
 	for (const [id, p] of Object.entries(cat.providers)) {
 		// pi-ai's own provider (OAuth refresh, its API): used as is; credentials come from auth.json.
 		if (p.builtin) {
@@ -183,11 +221,21 @@ export function buildRegistry(cat: Catalog, keyFor: (provider: string) => string
 				id,
 				name: p.name ?? id,
 				baseUrl: p.baseUrl,
-				...(p.headers ? { headers: p.headers } : {}),
-				// The key is resolved lazily and never written anywhere.
-				auth: { apiKey: { name: p.name ?? id, resolve: async () => ({ auth: { apiKey: await keyFor(id) } }) } } as never,
+				...(p.headers ? { headers: resolveHeaders(p.headers) } : {}),
+				// The key is resolved lazily and never written anywhere. authHeader (pi): also send
+				// it as "Authorization: Bearer" (for APIs that put the key elsewhere by default).
+				auth: {
+					apiKey: {
+						name: p.name ?? id,
+						resolve: async () => {
+							const apiKey = await keyFor(id);
+							return { auth: { apiKey, ...((p as { authHeader?: boolean }).authHeader && apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}) } };
+						},
+					},
+				} as never,
 				models: specs.map((s) => toModel(p, s, id)),
-				api: apis[(p.api ?? "openai-completions") as keyof typeof apis](),
+				// Every api the models use (a model may override the provider's).
+				api: Object.fromEntries([...new Set([p.api ?? "openai-completions", ...specs.map((s) => (s as { api?: string }).api).filter(Boolean)])].filter((a) => a! in apis).map((a) => [a, apis[a as keyof typeof apis]()])) as never,
 			}),
 		);
 	}

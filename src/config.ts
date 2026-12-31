@@ -53,6 +53,8 @@ export interface Catalog {
 	providers: Record<string, ProviderSpec>;
 	/** Providers in models.json that ta cannot use (unsupported api, no baseUrl). */
 	skipped: Array<{ id: string; reason: string }>;
+	/** models.json entries with no models of their own that adjust a signed-in (pi-ai) provider. */
+	overrides?: Record<string, ProviderSpec>;
 }
 
 /** Every usable provider in models.json. The home provider is litellm when present, else the first provider. */
@@ -65,10 +67,17 @@ export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = proces
 		throw new Error(`${path}: invalid JSON: ${(e as Error).message}`);
 	}
 	const providers: Record<string, ProviderSpec> = {};
+	const overrides: Record<string, ProviderSpec> = {};
 	const skipped: Catalog["skipped"] = [];
-	for (const [id, p] of Object.entries(raw.providers ?? {})) {
+	for (const [id, p0] of Object.entries(raw.providers ?? {})) {
+		// modelOverrides (pi): change metadata of models the provider already lists; unknown ids
+		// are ignored. Entries for a built-in provider are applied when it is signed in (run.ts).
+		const p = applyModelOverrides(p0);
 		const api = p.api ?? "openai-completions";
-		if (!p.baseUrl) skipped.push({ id, reason: "no baseUrl" });
+		// No baseUrl/models: an override of a built-in provider (pi: route anthropic through a proxy,
+		// modelOverrides, compat, headers). Kept for when that provider is signed in.
+		if (!p.models?.length && isBuiltinId(id) && isBuiltinOverride(p)) overrides[id] = p;
+		else if (!p.baseUrl) skipped.push({ id, reason: "no baseUrl" });
 		else if (!(SUPPORTED_APIS as readonly string[]).includes(api)) skipped.push({ id, reason: `api ${api}` });
 		else providers[id] = { ...p, api, models: p.models ?? [] };
 	}
@@ -83,12 +92,36 @@ export function loadCatalog(path = modelsPath(), env: NodeJS.ProcessEnv = proces
 	const home = want && providers[want] ? want : providers[DEFAULT_HOME_PROVIDER] ? DEFAULT_HOME_PROVIDER : ids[0];
 	if (!home) {
 		// Nothing usable in the file (or no file): say what to do, not "provider litellm not found".
+		// Only adjustments of signed-in providers (a proxy baseUrl for anthropic, ...): no home provider.
+		if (!ids.length && Object.keys(overrides).length) return { providers, skipped, overrides };
 		if (!ids.length && skipped.length) throw new Error(`${path}: no usable provider (${skipped.map((s) => `${s.id}: ${s.reason}`).join(", ")}); fix the entry, add a provider (README, First run), or sign in with \`ta auth login <provider>\``);
 		if (!ids.length) throw new Error(`${path}: no providers defined; add one (README, First run) or sign in with \`ta auth login <provider>\``);
 		loadProvider(path, DEFAULT_HOME_PROVIDER); // missing file: throws the precise reason
 	}
 	setHomeProvider(home);
-	return { providers, skipped };
+	return { providers, skipped, ...(Object.keys(overrides).length ? { overrides } : {}) };
+}
+
+/** pi's modelOverrides: merged into the provider's listed models with the same id. */
+export function applyModelOverrides(p: ProviderSpec): ProviderSpec {
+	const o = (p as { modelOverrides?: Record<string, Partial<ModelSpec>> }).modelOverrides;
+	if (!o || !p.models?.length) return p;
+	return { ...p, models: p.models.map((m) => (o[m.id] ? { ...m, ...o[m.id], id: m.id } : m)) };
+}
+
+/** pi-ai ships a provider with this id (anthropic, openrouter, google, ...). */
+export function isBuiltinId(id: string): boolean {
+	return BUILTIN_IDS.has(id);
+}
+/** pi-ai's provider ids (dist/providers/*.js), for telling an override from a new provider. */
+const BUILTIN_IDS = new Set(
+	"amazon-bedrock ant-ling anthropic azure baseten cerebras cloudflare-ai-gateway cloudflare-workers-ai deepseek fireworks github-copilot google google-ai-ultra google-vertex groq huggingface kimi-coding meta minimax minimax-cn mistral moonshotai moonshotai-cn nvidia openai openai-codex opencode opencode-go openrouter qwen-token-plan qwen-token-plan-cn qwen-token-plan-individual qwen-token-plan-individual-cn radius together typesafe vercel-ai-gateway xai xiaomi xiaomi-token-plan-ams xiaomi-token-plan-cn xiaomi-token-plan-sgp zai zai-coding-cn".split(" "),
+);
+
+/** A models.json entry that only adjusts a provider (no models of its own). */
+function isBuiltinOverride(p: ProviderSpec): boolean {
+	const x = p as unknown as Record<string, unknown>;
+	return !!(x.modelOverrides || x.compat || x.headers || x.apiKey || x.authHeader !== undefined || x.baseUrl);
 }
 
 /** Display/reference form: litellm models by bare name, others as provider/model. */

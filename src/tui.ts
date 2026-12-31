@@ -1752,6 +1752,8 @@ export async function runTui(
 					if (target === rt.session.leafId) return true;
 					// Leaving a branch can leave a summary of it on the new one.
 					let summarize = loadUserSettings().branchSummary !== false && rt.session.abandonedPath(target).some((x) => x.type === "message");
+					// pi's settings "branchSummary.skipPrompt": no question, no summary.
+					if (summarize && (piSettings().branchSummary as { skipPrompt?: boolean } | undefined)?.skipPrompt === true) summarize = false;
 					if (summarize) {
 						const ans = await picker("Summarize the branch you are leaving?", [
 							{ value: "yes", label: "Yes, summarize it", description: "the next turn knows what happened there" },
