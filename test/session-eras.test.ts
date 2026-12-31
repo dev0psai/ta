@@ -7,10 +7,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { Runtime } from "../src/run.ts";
 import { SessionStore } from "../src/session.ts";
 
-const FIX = new URL("./fixtures/sessions/", import.meta.url).pathname;
+const FIX = fileURLToPath(new URL("./fixtures/sessions/", import.meta.url));
 const ERAS = ["pi-1.10", "ta-0.8.83", "ta-0.9.0", "ta-0.9.23"];
 
 /** role + plain text of each context message: what the model would see. */
@@ -66,7 +67,8 @@ test("each era's file resumes and the next turn works (current build)", async ()
 		for (const e of [...ERAS, "ta-0.9-all-entry-types"]) {
 			const dir = mkdtempSync(join(tmpdir(), "ta-era-"));
 			writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "x", models: [{ id: "fake", reasoning: true }] } } }));
-			const sessions = join(dir, "sessions", "--work-project--");
+			const { cwdDirName } = await import("../src/session.ts");
+			const sessions = join(dir, "sessions", cwdDirName("/work/project"));
 			mkdirSync(sessions, { recursive: true });
 			const src = readFileSync(join(FIX, `${e}.jsonl`), "utf8");
 			const id = JSON.parse(src.split("\n")[0]!).id as string;

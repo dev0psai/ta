@@ -133,7 +133,8 @@ test("extension API: ctx.ui keeps the documented methods", async () => {
 test("BUILTIN_IDS (config.ts) matches pi-ai's provider modules", async () => {
 	const { readdirSync } = await import("node:fs");
 	const { isBuiltinId } = await import("../src/config.ts");
-	const dir = new URL("../node_modules/@earendil-works/pi-ai/dist/providers/", import.meta.url);
+	const { fileURLToPath } = await import("node:url");
+	const dir = fileURLToPath(new URL("../node_modules/@earendil-works/pi-ai/dist/providers/", import.meta.url));
 	const ids = readdirSync(dir).filter((f) => /^[a-z0-9-]+\.js$/.test(f)).map((f) => f.slice(0, -3)).filter((id) => readdirSync(dir).includes(`${id}.models.js`));
 	for (const id of ids) assert.ok(isBuiltinId(id), `pi-ai provider ${id} missing from BUILTIN_IDS`);
 });
