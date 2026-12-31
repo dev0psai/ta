@@ -2,7 +2,7 @@
 // description below is sent with every request.
 
 import { execFileSync, spawn } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -172,10 +172,33 @@ export interface ShellContext {
 	prefix?: string;
 }
 
+const PS_UTF8 = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
+// Windows PowerShell 5.1 turns redirected native stderr into error records and sets $? false, so
+// `git push 2>&1 | Select-Object -Last 3` would exit 1 although git exited 0 (pi #8842).
+const PS51_EXIT_SUFFIX = '\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
+
+/** pwsh on PATH, PowerShell 7's default path, powershell on PATH, then the system one (pi's order). */
+export function powershellPath(env: NodeJS.ProcessEnv = process.env): string | undefined {
+	const onPath = (name: string) => {
+		try {
+			return execFileSync("where", [name], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/)[0]?.trim() || undefined;
+		} catch {
+			return undefined;
+		}
+	};
+	const pf = env.ProgramFiles ?? "C:\\Program Files";
+	const sys = env.SystemRoot ?? "C:\\Windows";
+	const fixed = [join(pf, "PowerShell", "7", "pwsh.exe"), join(sys, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")];
+	return onPath("pwsh.exe") ?? (existsSync(fixed[0]) ? fixed[0] : undefined) ?? onPath("powershell.exe") ?? (existsSync(fixed[1]) ? fixed[1] : undefined);
+}
+
 export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] {
 	const abs = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
 
-	const bash: AgentTool<any> = {
+	// bash: `bash -lc` (pi's shellPath / shellCommandPrefix). powershell (Windows, opt-in, as pi's):
+	// pwsh, else Windows PowerShell, with UTF-8 output and PowerShell 5.1's native-stderr exit fix.
+	const bashRunner = (command: string): [string, string[]] => [sh.shell || "bash", ["-lc", sh.prefix ? `${sh.prefix}\n${command}` : command]];
+	const shellTool = (runner: (command: string) => [string, string[]]): AgentTool<any> => ({
 		name: "bash",
 		label: "bash",
 		description: "Run a shell command in the working directory. Returns combined stdout/stderr and the exit code. For searches, stay inside the project (the working directory or the paths you need): grep -r over a home directory or a session store takes minutes and gets killed; add head and narrow paths.",
@@ -194,7 +217,8 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 				const env = toolEnv(process.env);
 				for (const [k, v] of Object.entries(vars)) if (v === undefined) delete env[k];
 				else env[k] = v;
-				const child = spawn(sh.shell || "bash", ["-lc", sh.prefix ? `${sh.prefix}\n${params.command}` : params.command], {
+				const [shellCmd, shellArgs] = runner(params.command);
+				const child = spawn(shellCmd, shellArgs, {
 					cwd,
 					env,
 					detached: process.platform !== "win32",
@@ -271,7 +295,8 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 					setTimeout(() => finish(code, sig), 200).unref();
 				});
 			}),
-	};
+	});
+	const bash = shellTool(bashRunner);
 
 	const read: AgentTool<any> = {
 		name: "read",
@@ -332,5 +357,25 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 		},
 	};
 
-	return [bash, read, edit, write];
+	const tools: AgentTool<any>[] = [bash, read, edit, write];
+	if (process.platform === "win32") {
+		const ps = powershellPath();
+		if (ps) {
+			const psRunner = (command: string): [string, string[]] => {
+				const fix = ps.toLowerCase().endsWith("powershell.exe") && !command.endsWith("`") ? PS51_EXIT_SUFFIX : "";
+				return [ps, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${PS_UTF8}${command}${fix}`]];
+			};
+			tools.push({
+				...shellTool(psRunner),
+				name: "powershell",
+				label: "powershell",
+				description: "Run a PowerShell command in the working directory. Returns combined output and the exit code.",
+				parameters: obj({
+					command: str({ description: "PowerShell command to run" }),
+					timeout: opt(int({ description: "Seconds before the command is killed (default 120)" })),
+				}),
+			});
+		}
+	}
+	return tools;
 }

@@ -67,3 +67,13 @@ From pi 1.10's `docs/models-configuration.md`. ✓ = read and sent as pi does.
 notices in ta), `codemode.inlineBudget` (ta's codemode lists every tool), `collapseChangelog`,
 `enableAnalytics` (ta sends no analytics), `selfUpdateCommand` (ta update knows brew, npm and the
 Windows installer). Every other key in pi 1.10's settings reference is read.
+
+## Against pi 1.10, by area (0.9.25)
+
+| area | status |
+|---|---|
+| CLI flags | every flag in `pi --help` |
+| slash commands | every command in pi's slash-commands reference |
+| RPC commands | all 33 in pi's rpc-commands reference (`test/rpc.test.ts`) |
+| tools | `read`, `bash`, `edit`, `write`; opt-in `ls`, `find`, `grep`, `codemode`, `powershell` (Windows). Not yet: `tool_search` |
+| environment | `PI_*` shell variables for tools (`PI_SESSION_ID`, `PI_MODEL`, …, also as `TA_*`). Not read: `PI_PACKAGE_DIR`, `PI_SELF_UPDATE_COMMAND`, `PI_SHARE_VIEWER_URL` (`/share` makes a gist), `PI_RADIUS_GATEWAY`, `PI_CODEMODE_MAX_WORKERS` |

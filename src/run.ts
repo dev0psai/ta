@@ -43,6 +43,7 @@ import { TerminalReporter } from "./terminal.ts";
 import { compactionSettings, piDefaults } from "./settings.ts";
 import { loadUserSettings } from "./user-settings.ts";
 import { makeTools, toolEnv } from "./tools.ts";
+import { makeSearchTools } from "./search-tools.ts";
 import { spawn as spawnProc } from "node:child_process";
 import { type HostUi, PiExtensionHost, pluginFiles, pluginSkillDirs, pluginSpecs, resolvePlugin } from "./pi-ext.ts";
 import { discoverSkills, discoverSkillsIn, expandSkillCommand, selectSkills, type Skill, skillsFromPath } from "./skills.ts";
@@ -386,7 +387,7 @@ export class Runtime {
 				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
 				model,
 				thinkingLevel: level,
-				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
+				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...makeSearchTools(o.cwd), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
 				messages: history,
 			},
 			// Through this.models so /model can swap the registry in place.
@@ -726,7 +727,7 @@ export class Runtime {
 	/** Every tool there is (before --tools / defaultTools / setActiveTools pick). */
 	private allToolDefs() {
 		const env = this.o.env ?? process.env;
-		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool()]);
+		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...makeSearchTools(this.o.cwd), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool()]);
 	}
 
 	/** codemode tool; scripts call the active tools (and MCP tools, active or not). */
@@ -750,10 +751,12 @@ export class Runtime {
 		const builtin = new Set(["read", "bash", "edit", "write"]);
 		let pool = tools;
 		// --no-tools: nothing but what --tools names; --no-builtin-tools: drop read/bash/edit/write.
-		// codemode is off unless named (--tools +codemode, defaultTools ["+codemode"]).
-		pool = pool.filter((t) => t.name !== CODEMODE_TOOL);
+		// codemode and pi's read-only search tools (ls, find, grep) are off unless named
+		// (--tools +codemode / --tools read,grep,find,ls, defaultTools ["+grep"]); so is powershell (Windows).
+		const optIn = new Set([CODEMODE_TOOL, "ls", "find", "grep", "powershell"]);
+		pool = pool.filter((t) => !optIn.has(t.name));
 		if (this.o.noTools) pool = this.o.tools ? tools : [];
-		else if (this.o.noBuiltinTools) pool = tools.filter((t) => !builtin.has(t.name));
+		else if (this.o.noBuiltinTools) pool = pool.filter((t) => !builtin.has(t.name));
 		// defaultTools setting: plain names replace the built-in set, +name/-name adjust it.
 		const def = piSettings(env).defaultTools as string[] | undefined;
 		if (Array.isArray(def) && !this.o.noTools) {
@@ -761,7 +764,7 @@ export class Runtime {
 			const minus = def.filter((x) => x.startsWith("-")).map((x) => x.slice(1));
 			const plus = def.filter((x) => x.startsWith("+")).map((x) => x.slice(1));
 			const named = (n: string) => plain.includes(n) || plus.includes(n);
-			if (named(CODEMODE_TOOL)) pool = [...pool, ...tools.filter((t) => t.name === CODEMODE_TOOL && !pool.includes(t))];
+			for (const n of optIn) if (named(n)) pool = [...pool, ...tools.filter((t) => t.name === n && !pool.includes(t))];
 			if (plain.length || def.length === 0) pool = pool.filter((t) => !builtin.has(t.name) || plain.includes(t.name));
 			pool = pool.filter((t) => !minus.includes(t.name));
 		}
@@ -1240,6 +1243,19 @@ export class Runtime {
 		this.agent.abort();
 	}
 
+	/** The folder this session works in. */
+	get cwd(): string {
+		return this.o.cwd;
+	}
+
+	/** Automatic retry of transient errors (settings.retry, RPC set_auto_retry). */
+	autoRetry = true;
+
+	/** Stop a pending retry's backoff (the error stays as the last message). */
+	abortRetry(): void {
+		this.retryAbort?.abort();
+	}
+
 	/**
 	 * Transient failures (connection reset, 5xx, rate limit...): drop the failed
 	 * reply from context (context_edit) and continue from the same point,
@@ -1248,6 +1264,7 @@ export class Runtime {
 	private async retryTransient(): Promise<void> {
 		const env = this.o.env ?? process.env;
 		const { max, base, cap } = this.retryPolicy(env);
+		if (!this.autoRetry) return;
 		for (let attempt = 1; attempt <= max; attempt++) {
 			const failed = this.agent.state.messages.at(-1) as (AgentMessage & { stopReason?: string; errorMessage?: string }) | undefined;
 			if (failed?.role !== "assistant" || failed.stopReason !== "error") return;

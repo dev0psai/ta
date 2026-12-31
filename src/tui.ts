@@ -213,7 +213,19 @@ export function modelCommands<T extends { name: string }>(cmds: T[], ids: () => 
 
 /** One-line summary of a tool call for the transcript. */
 export function toolLine(name: string, args: Record<string, unknown>): string {
-	const v = name === "bash" ? String(args.command ?? "") : name === "codemode" ? (String(args.code ?? "").split("\n").find((l) => l.trim() && !l.startsWith("// @options:")) ?? "").trim() : String(args.path ?? "");
+	const q = (x: unknown) => JSON.stringify(String(x));
+	const v =
+		name === "bash" || name === "powershell"
+			? String(args.command ?? "")
+			: name === "codemode"
+				? (String(args.code ?? "").split("\n").find((l) => l.trim() && !l.startsWith("// @options:")) ?? "").trim()
+				: name === "grep"
+					? [q(args.pattern), args.glob ? `--glob ${args.glob}` : "", args.path ?? ""].filter(Boolean).join(" ")
+					: name === "find"
+						? [String(args.pattern ?? ""), args.path ?? ""].filter(Boolean).join(" ")
+						: name === "ls"
+							? String(args.path ?? ".")
+							: String(args.path ?? "");
 	return `${name} ${v.split("\n")[0]}`;
 }
 
