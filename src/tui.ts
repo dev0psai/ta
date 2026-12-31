@@ -549,8 +549,11 @@ export async function runTui(
 		// Mermaid diagrams (markdown.mermaid), after extension transformers.
 		return renderMermaid(t, { mode: mermaidMode(ps), messageType, isStreaming, availableWidth, theme: th });
 	};
+	/** While a phone command runs: what it prints, sent back to the phone as one command_output. */
+	let phoneCapture: string[] | undefined;
 	const note = (s: string) => {
 		transcript.addChild(new Text(s, PAD, 0));
+		phoneCapture?.push(s);
 		tui.requestRender();
 	};
 	/** Last error text shown in this tab (attached to a /bug report) and whether /bug was suggested. */
@@ -1939,7 +1942,9 @@ export async function runTui(
 				return true;
 			case "changelog": {
 				try {
-					transcript.addChild(new Markdown(changelog(REPO, 5), PAD, 0, mdTheme));
+					const md = changelog(REPO, 5);
+					transcript.addChild(new Markdown(md, PAD, 0, mdTheme));
+					phoneCapture?.push(md);
 				} catch {
 					note(red("changelog needs gh logged in with access to the repo"));
 				}
@@ -2507,6 +2512,55 @@ export async function runTui(
 			tsmEvents.raw({ type: "state", ...phoneState() });
 		} catch {}
 	};
+	/**
+	 * A slash command typed on the phone: the same path as the keyboard (submit), for the commands
+	 * that need no picker or dialog. Their printed output goes back as one command_output event.
+	 */
+	const PHONE_OK = new Set(["compact", "new", "name", "model", "thinking", "context", "session", "version", "copy", "reload", "changelog", "mcp", "litellm", "update"]);
+	const PHONE_NEEDS_ARG = new Set(["model", "thinking"]);
+	const phoneSlash = async (text: string): Promise<{ output: string; started?: boolean }> => {
+		const [head, ...restParts] = text.slice(1).split(/\s+/);
+		const name = (head ?? "").toLowerCase();
+		const arg = restParts.join(" ").trim();
+		const skillOrTemplate = name.startsWith("skill:") || !!rt.expandTemplate(text);
+		const KNOWN = new Set([...PHONE_OK, "resume", "tree", "fork", "clone", "import", "export", "share", "bug", "settings", "scoped-models", "login", "logout", "plugins", "trust", "hotkeys", "quit", "exit"]);
+		// An extension's command runs like typed (its dialogs, if any, show in the terminal).
+		const extCommand = !!rt.plugins?.commands.has(name);
+		if (!skillOrTemplate && !extCommand && !KNOWN.has(name)) throw new Error(`unknown command /${name}`);
+		// Same rule as the keyboard while a reply runs: only reading state and switching model/thinking.
+		if (running && !/^(context|session|name|version|copy|changelog|mcp|litellm|model|thinking)$/.test(name)) throw new Error(`busy: /${name} waits until the reply has finished`);
+		if (!skillOrTemplate && !extCommand) {
+			if (!PHONE_OK.has(name) || (PHONE_NEEDS_ARG.has(name) && !arg)) throw new Error(`/${name}${PHONE_NEEDS_ARG.has(name) && !arg ? " without an argument" : ""} is only from the terminal (it opens a picker or a dialog)`);
+			// /mcp sign-in (login) opens a browser and waits for a pasted URL: terminal only.
+			if (name === "mcp" && /^login\b/.test(arg)) throw new Error("/mcp login is only from the terminal");
+		}
+		if (pendingInput || tui.hasOverlay()) throw new Error("a dialog is open in the terminal");
+		const run = async () => {
+			const lines: string[] = [];
+			phoneCapture = lines;
+			try {
+				await submit(text, false);
+			} finally {
+				phoneCapture = undefined;
+				tui.requestRender();
+			}
+			const output = lines
+				.map((l) => l.replace(/\x1b\[[0-9;]*m/g, ""))
+				.filter((l) => !/^\s*◆ ta \d/.test(l))
+				.join("\n")
+				.trim();
+			// An open phone chat shows it as an event.
+			if (output) tsmEvents.raw({ type: "command_output", command: `/${name}`, text: output });
+			return output;
+		};
+		// Commands that take a while (a model call, an install, a prompt template's run) answer at
+		// once; their output follows as the command_output event. tsm waits only seconds for an answer.
+		if (["compact", "update", "reload", "changelog", "version", "litellm"].includes(name) || skillOrTemplate || extCommand) {
+			void run().catch((e) => tsmEvents.raw({ type: "command_output", command: `/${name}`, text: `error: ${(e as Error).message}` }));
+			return { output: "", started: true };
+		}
+		return { output: await run() };
+	};
 	tsmEvents.onCommand = async (c) => {
 		const text = String(c.message ?? "").trim();
 		// The phone's session options: plain JSON, same effect as the slash command.
@@ -2566,7 +2620,7 @@ export async function runTui(
 		if (!text) throw new Error("message required");
 		if (c.type === "prompt" || c.type === "steer" || c.type === "follow_up") {
 			if (pendingInput) throw new Error("the agent is waiting for an answer in the terminal");
-			if (!running && text.startsWith("/")) throw new Error("slash commands only from the terminal");
+			if (text.startsWith("/") && !text.startsWith("//") && !leadingPath(text, opts.cwd)) return await phoneSlash(text);
 			void submit(text, c.type === "follow_up");
 			tui.requestRender();
 			return;

@@ -2,6 +2,20 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.32
+
+- **Slash commands from the phone.** A prompt starting with `/` from tsm's agent channel runs
+  through the same path as typing it: `/compact /new /name /model <id> /thinking <level> /context
+  /session /version /copy /reload /changelog /mcp /litellm /update`, prompt templates, skills and
+  extensions' commands. Commands that open a picker or a dialog (`/model` and `/thinking` without an
+  argument, `/resume /tree /fork /clone /import /export /share /bug /settings /scoped-models /login
+  /logout /plugins /trust /hotkeys /quit`, `/mcp login`) are refused with a clear error. While a
+  reply runs, the same rule as the keyboard applies.
+- What a command prints goes to the phone as `{"type":"command_output","command","text"}` on the
+  agent channel (and in `command_result.result.output`). Slow ones (`/compact`, `/update`,
+  `/reload`, `/changelog`, `/version`, `/litellm`, templates, extension commands) answer at once
+  and send their output when done.
+
 ## 0.9.31
 
 - **Session options from the phone** (tsm's agent channel): `get_state` (model, the models
