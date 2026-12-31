@@ -106,3 +106,23 @@ test("phoneRecord: big tool output trimmed, image data left out", () => {
 	assert.match(s, /more characters/);
 	assert.match(s, /"omitted":10000/);
 });
+
+test("TsmEvents: a command's answer comes back as command_result.result", { skip: !posix }, async () => {
+	const sock = join(mkdtempSync(join(tmpdir(), "ta-tsmev-r-")), "s.sock");
+	const f = fakeTsm(sock, "tok");
+	await f.listen();
+	const ev = new TsmEvents({ TSM: sock, TSM_PANE: "p1", OSC7577_TOKEN: "tok" });
+	ev.onCommand = async (c) => (c.type === "get_state" ? { model: "main", running: false } : c.type === "set_name" ? undefined : Promise.reject(new Error("nope")));
+	for (let i = 0; i < 50 && f.attaches() === 0; i++) await sleep(20);
+	await sleep(50);
+	f.send({ type: "command", id: "a", command: { type: "get_state" } });
+	f.send({ type: "command", id: "b", command: { type: "set_name", name: "x" } });
+	f.send({ type: "command", id: "c", command: { type: "other" } });
+	for (let i = 0; i < 50 && f.got.filter((m) => m.type === "command_result").length < 3; i++) await sleep(20);
+	const res = Object.fromEntries(f.got.filter((m) => m.type === "command_result").map((m) => [m.id, m]));
+	assert.deepEqual(res.a, { type: "command_result", id: "a", ok: true, result: { model: "main", running: false } });
+	assert.deepEqual(res.b, { type: "command_result", id: "b", ok: true });
+	assert.deepEqual(res.c, { type: "command_result", id: "c", ok: false, error: "nope" });
+	ev.close();
+	f.server.close();
+});

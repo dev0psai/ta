@@ -7,7 +7,10 @@
 //   ta -> tsm   {"type":"event","event":{...pi wire record...}}   (the records of --mode json/rpc)
 //               {"type":"hello","sessionId","sessionPath","cwd","model","version"}
 //   tsm -> ta   {"type":"command","id","command":{"type":"prompt"|"steer"|"follow_up"|"abort", "message"?}}
-//   ta -> tsm   {"type":"command_result","id","ok","error"?}
+//               also get_state, set_model {model}, set_thinking {level}, compact {instructions?}, new_session,
+//               set_name {name} (the phone's session options; no picker UI)
+//   ta -> tsm   {"type":"command_result","id","ok","error"?,"result"?}
+//               {"type":"event","event":{"type":"state",...}} when model, thinking, name or session change
 //
 // The terminal stays the source of truth: a prompt from the phone goes through
 // the same path as typing (it shows in the transcript), so the two never diverge.
@@ -18,8 +21,9 @@ import net from "node:net";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { wireEvent } from "./rpc.ts";
 
-export type TsmCommand = { type: string; message?: string; images?: Array<{ type: "image"; data: string; mimeType: string }> };
-export type TsmCommandHandler = (c: TsmCommand) => Promise<void> | void;
+export type TsmCommand = { type: string; message?: string; images?: Array<{ type: "image"; data: string; mimeType: string }>; model?: string; level?: string; name?: string; instructions?: string };
+/** A command's answer: nothing, or a payload sent back as command_result.result. */
+export type TsmCommandHandler = (c: TsmCommand) => Promise<unknown> | unknown;
 
 /** Big tool results are trimmed for the wire: the phone shows a preview, the transcript has the rest. */
 const MAX_TEXT = 16_000;
@@ -134,14 +138,15 @@ export class TsmEvents {
 	private async runCommand(id: string, c: TsmCommand): Promise<void> {
 		let ok = true;
 		let error: string | undefined;
+		let result: unknown;
 		try {
 			if (!this.onCommand) throw new Error("not ready");
-			await this.onCommand(c);
+			result = await this.onCommand(c);
 		} catch (e) {
 			ok = false;
 			error = (e as Error).message;
 		}
-		this.write({ type: "command_result", id, ok, ...(error ? { error } : {}) });
+		this.write({ type: "command_result", id, ok, ...(error ? { error } : {}), ...(result !== undefined ? { result } : {}) });
 	}
 
 	private write(rec: Record<string, unknown>): void {

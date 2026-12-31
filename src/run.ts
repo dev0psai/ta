@@ -670,6 +670,7 @@ export class Runtime {
 	rename(name: string): void {
 		this.session.setName(name);
 		void this.plugins?.emit("session_info_changed", { name: this.session.settings().name });
+		this.onStateChange?.();
 	}
 
 	/** resources_discover: skill and prompt paths extensions return are loaded like --skill / --prompt-template. */
@@ -1248,6 +1249,9 @@ export class Runtime {
 	}
 
 	/** Switch model for the rest of the session (compatible model_change entry). */
+	/** Model, thinking level or name changed (any path: UI, RPC, plugins); the phone hears it. */
+	onStateChange?: () => void;
+
 	setModel(id: string): void {
 		if (!id.trim() || id.endsWith("/")) throw new Error(`no model id in "${id}"`);
 		const { provider: provId, spec } = this.resolveRef(id);
@@ -1264,6 +1268,7 @@ export class Runtime {
 		if (provId !== PLACEHOLDER_PROVIDER) this.unconfigured = false;
 		this.compaction = compactionSettings(provId, spec.id, this.o.env ?? process.env);
 		this.session.appendModelChange(provId, spec.id);
+		this.onStateChange?.();
 	}
 
 	/** The system prompt for the current model and skills (built at start, and again after onboarding). */
@@ -1351,6 +1356,7 @@ export class Runtime {
 		this.agent.state.thinkingLevel = level as Level;
 		this.session.appendThinkingLevel(level);
 		if (previousLevel !== level) void this.plugins?.emit("thinking_level_select", { level, previousLevel });
+		if (previousLevel !== level) this.onStateChange?.();
 	}
 
 	/**
