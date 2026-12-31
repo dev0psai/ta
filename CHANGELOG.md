@@ -111,7 +111,7 @@ thinking off/high), on macOS and Windows:
 ## 0.9.20
 
 - **A prompt that starts with a file path is a prompt, not a command.** Dragging a file into the
-  terminal gives `/Users/me/Downloads/photo.jpg what is this?`; ta answered "unknown command
+  terminal gives `~/Downloads/photo.jpg what is this?`; ta answered "unknown command
   /Users/…". A leading path that exists (plain, backslash-escaped as macOS terminals paste it, or
   quoted) now goes to the model.
 - **Image paths in a prompt are attached as images**, like `@file`: the model cannot open a local
@@ -198,12 +198,12 @@ thinking off/high), on macOS and Windows:
     `ENOENT`;
   - "no model available" names the models.json path and `ta auth login <provider>`.
 - `docs/FIRST-RUN-TEST.md`: the test matrix (one provider per config: litellm, bifrost, tgr,
-  nanogpt, openrouter, gemini-studio answered; ds4-macstudio, synthetic, opencode-go, dashscope,
+  nanogpt, openrouter, gemini-studio answered; a local MLX server, synthetic, opencode-go, dashscope,
   minimax were down or over quota).
 
 ## 0.9.11
 
-- **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (x670:
+- **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (a Windows machine:
   `models.json` saved with a BOM, so every tab there exited). Every JSON file ta reads
   (`models.json`, `settings.json`, `auth.json`, `mcp.json`, `plugins.json`, keybindings, themes,
   package manifests, the update cache) is parsed with a leading BOM stripped; the files are never
