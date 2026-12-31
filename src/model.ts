@@ -1,12 +1,37 @@
 // pi-ai Model + Models registry for the providers in models.json.
 
 import { createModels, createProvider, type Api, type Credential, type CredentialStore, type Model, type Provider, type ProviderAuth, type ProviderAuthInteraction, type ProviderStreams } from "@earendil-works/pi-ai";
-import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
-import { googleGenerativeAIApi } from "@earendil-works/pi-ai/api/google-generative-ai.lazy";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+// The API modules are imported eagerly, not through pi-ai's *.lazy wrappers: a lazy import() goes
+// to disk at the first request, and a Homebrew upgrade with cleanup deletes the keg a running tab
+// started from. The next model call then failed with "Cannot find module …/openai-completions.js"
+// (redcore, 2026-12-31: 32 tabs at once). Loaded at start, they stay in memory.
+// So ta loads them itself, keeps the module objects, and starts loading them in the background as
+// soon as a runtime exists (preloadApiModules); a request before that waits for the same promise.
+type ApiModule = { stream: unknown; streamSimple: unknown };
+const loaders: Record<string, () => Promise<ApiModule>> = {
+	"openai-completions": () => import("@earendil-works/pi-ai/api/openai-completions") as Promise<ApiModule>,
+	"anthropic-messages": () => import("@earendil-works/pi-ai/api/anthropic-messages") as Promise<ApiModule>,
+	"google-generative-ai": () => import("@earendil-works/pi-ai/api/google-generative-ai") as Promise<ApiModule>,
+};
+const loaded = new Map<string, Promise<ApiModule>>();
+const loadApi = (name: string) => {
+	let p = loaded.get(name);
+	if (!p) {
+		p = loaders[name]!();
+		p.catch(() => loaded.delete(name));
+		loaded.set(name, p);
+	}
+	return p;
+};
+/** Load every provider API module now (background), while the install is surely on disk. */
+export function preloadApiModules(): Promise<unknown> {
+	return Promise.allSettled(Object.keys(loaders).map(loadApi));
+}
+import { lazyApi } from "@earendil-works/pi-ai/api/lazy";
 import { type Catalog, expandConfigValue, homeProvider, type ModelSpec, type ProviderSpec, SUPPORTED_APIS } from "./config.ts";
 
-const apis = { "openai-completions": openAICompletionsApi, "anthropic-messages": anthropicMessagesApi, "google-generative-ai": googleGenerativeAIApi } as const;
+const viaLoaded = (name: string) => () => lazyApi(() => loadApi(name) as never) as never;
+const apis = { "openai-completions": viaLoaded("openai-completions"), "anthropic-messages": viaLoaded("anthropic-messages"), "google-generative-ai": viaLoaded("google-generative-ai") } as const;
 
 /** Model fields pi's models.json passes through to pi-ai as they are (models-configuration.md). */
 const PASS_THROUGH = ["thinkingLevelMap", "inputLimits", "promptCache", "samplingParams", "samplingParamsByThinkingLevel"] as const;

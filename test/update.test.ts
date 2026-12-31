@@ -92,3 +92,19 @@ test("tsm relaunch request (OSC 7577 relaunch=): argv, env, MAC as tsm checks it
 	assert.equal(tsmCanRelaunch({ TERM_PROGRAM: "ghostty", TERM_PROGRAM_VERSION: "1.2.0" }), false);
 	assert.equal(tsmCanRelaunch({}), false);
 });
+
+test("kegVanished: a Cannot-find-module for this install's own (deleted) files", async () => {
+	const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { kegVanished } = await import("../src/tui.ts");
+	const keg = join(mkdtempSync(join(tmpdir(), "ta-keg-")), "Cellar", "ta", "0.9.27", "libexec", "node_modules", "ta");
+	mkdirSync(keg, { recursive: true });
+	writeFileSync(join(keg, "package.json"), "{}");
+	const msg = `Cannot find module '${keg}/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js' imported from ${keg}/node_modules/@earendil-works/pi-ai/dist/api/openai-completions.lazy.js`;
+	assert.equal(kegVanished(msg, keg), false, "install still there: a different problem");
+	rmSync(keg, { recursive: true, force: true });
+	assert.equal(kegVanished(msg, keg), true);
+	assert.equal(kegVanished("Cannot find module 'left-pad' imported from /Users/x/.pi/agent/extensions/foo.ts", keg), false, "a plugin's missing dependency is not a vanished keg");
+	assert.equal(kegVanished("400 bad request", keg), false);
+});
