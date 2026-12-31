@@ -206,7 +206,9 @@ export async function rpcCommand(
 		case "get_messages":
 			return ok({ messages: rt.agent.state.messages });
 		case "set_model": {
-			const id = String(cmd.modelId ?? "");
+			// pi: { provider, modelId }. A bare { model: "provider/id" } is accepted too.
+			const id = String(cmd.modelId ?? cmd.model ?? "").trim();
+			if (!id) return fail("set_model: modelId required");
 			const prov = typeof cmd.provider === "string" && cmd.provider !== homeProvider() ? `${cmd.provider}/` : "";
 			try {
 				await rt.selectModel(prov && !id.startsWith(prov) ? prov + id : id);

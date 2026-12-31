@@ -98,7 +98,13 @@ test("rpc: pi's commands all work (end to end)", { timeout: 60_000 }, async () =
 		const st2 = await cmd("get_state");
 		assert.equal(st2.isStreaming, false);
 		// Model, thinking, queue modes.
-		await cmd("set_model", { model: "fake2" });
+		await cmd("set_model", { provider: "litellm", modelId: "fake2" });
+		assert.equal((await cmd("get_state")).model && ((await cmd("get_state")).model as { id: string }).id, "fake2");
+		// A set_model without a model id is refused and changes nothing.
+		child.stdin.write(`${JSON.stringify({ id: "bad", type: "set_model", provider: "litellm" })}\n`);
+		const bad = await waitFor((x) => x.type === "response" && x.id === "bad");
+		assert.equal(bad.success, false);
+		assert.equal(((await cmd("get_state")).model as { id: string }).id, "fake2");
 		await cmd("cycle_model");
 		await cmd("get_available_thinking_levels");
 		await cmd("set_thinking_level", { level: "low" });

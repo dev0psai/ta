@@ -2,6 +2,13 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.29
+
+- **RPC `set_model` without a model id no longer breaks the session.** `{"type":"set_model",
+  "model":"provider/id"}` (or any request without `modelId`) set the model to `provider/` with an
+  empty id, and every later request failed until restart. It now accepts `model` as well as pi's
+  `provider` + `modelId`, and refuses a request without an id, leaving the model unchanged.
+
 ## 0.9.28
 
 - **`/update` restarts on a newer installed version without asking GitHub.** When another tab or
