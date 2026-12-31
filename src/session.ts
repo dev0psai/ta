@@ -313,6 +313,14 @@ export class SessionStore {
 	 * names the source as parentSession; entry ids are kept, so compaction and
 	 * context_edit references stay valid.
 	 */
+	/** Remove a copy that will not be used (a fork an extension cancelled): file and lock. */
+	discard(): void {
+		unlockSession(this.path);
+		try {
+			unlinkSync(this.path);
+		} catch {}
+	}
+
 	static copyBranch(src: SessionStore, sessionsRoot: string, cwd: string, uptoId?: string | null): SessionStore {
 		let path = src.path_();
 		if (uptoId !== undefined) {

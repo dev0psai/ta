@@ -293,6 +293,23 @@ async function rpcMode(args: Args): Promise<number> {
 					return rt;
 				},
 				exportHtml: (path) => exportSession({ cwd: process.cwd(), id: rt.session.id, name: rt.session.settings().name, sessionPath: rt.session.path, branch: rt.session.branch(), target: path }),
+				// switch_session / fork / clone: session_before_switch / session_before_fork may cancel
+				// (as in the TUI), then this process continues in the other session.
+				switchTo: async (o, reason, position) => {
+					if (running()) throw new Error("a prompt is running; abort it first");
+					const prev = rt;
+					if (prev.plugins) {
+						const ev = reason === "fork" ? "session_before_fork" : "session_before_switch";
+						const payload = reason === "fork" ? { entryId: prev.session.leafId, position: position ?? "at" } : { reason, targetSessionFile: o.sessionFile };
+						if ((await prev.plugins.emit(ev, payload)).some((r) => (r as { cancel?: boolean } | undefined)?.cancel)) {
+							o.sessionStore?.discard();
+							return { cancelled: true, text: "" };
+						}
+					}
+					await prev.close({ reason, targetSessionFile: o.sessionStore?.path ?? o.sessionFile });
+					rt = await Runtime.create({ ...opts, session: o.sessionFile, sessionStore: o.sessionStore, startReason: reason, previousSessionFile: prev.session.path });
+					return { cancelled: false, text: "" };
+				},
 			});
 			emit({ ...id, ...r });
 		} catch (e) {

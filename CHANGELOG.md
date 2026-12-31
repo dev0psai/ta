@@ -2,6 +2,21 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.25
+
+Compared again with pi 1.10 (CLI flags, slash commands, RPC commands, tools, env vars):
+
+- **RPC: every pi command.** Added `switch_session`, `fork`, `clone`, `get_fork_messages`,
+  `get_tree`, `set_auto_compaction`, `set_auto_retry`, `abort_retry`, and `get_entries` with the
+  `since` cursor. Extensions can cancel fork/switch (`session_before_fork` /
+  `session_before_switch`), as in the UI. `test/rpc.test.ts` drives `ta --mode rpc` end to end
+  through all 33 commands (macOS, Linux, Windows).
+- **pi's `ls`, `find` and `grep` tools**, off by default as in pi: `--tools read,grep,find,ls`,
+  `--tools +grep`, or `"defaultTools": ["+grep"]`. They respect `.gitignore`, use ripgrep when it
+  is on PATH, and otherwise search with Node. The transcript shows their pattern.
+- **`powershell` tool on Windows** (opt-in, as in pi): pwsh, else Windows PowerShell, UTF-8 output,
+  and PowerShell 5.1's native-stderr exit code fixed (`git … 2>&1` no longer reports failure).
+
 ## 0.9.24
 
 pi's `models.json` and `settings.json` checked field by field (docs/COMPATIBILITY.md has the table):

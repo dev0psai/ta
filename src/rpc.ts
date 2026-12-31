@@ -12,6 +12,8 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Runtime } from "./run.ts";
 import { homeProvider } from "./home.ts";
+import { SessionStore } from "./session.ts";
+import { sessionsRoot } from "./config.ts";
 
 export type Emit = (record: Record<string, unknown>) => void;
 
@@ -89,6 +91,15 @@ export const RPC_COMMANDS = [
 	"get_entries",
 	"bash",
 	"abort_bash",
+	// pi 1.10: compaction and retry switches, session tree and navigation.
+	"set_auto_compaction",
+	"set_auto_retry",
+	"abort_retry",
+	"switch_session",
+	"fork",
+	"clone",
+	"get_fork_messages",
+	"get_tree",
 ] as const;
 
 /** The running rpc `bash` command, for abort_bash. */
@@ -102,7 +113,15 @@ let bashRun: ReturnType<Runtime["userBash"]> | undefined;
 export async function rpcCommand(
 	rt: Runtime,
 	cmd: Record<string, unknown>,
-	ctx: { emit: Emit; running: () => boolean; startRun: (p: Promise<unknown>) => void; newSession: () => Promise<Runtime>; exportHtml: (path?: string) => string },
+	ctx: {
+		emit: Emit;
+		running: () => boolean;
+		startRun: (p: Promise<unknown>) => void;
+		newSession: () => Promise<Runtime>;
+		exportHtml: (path?: string) => string;
+		/** Switch to another session (pi: switch_session, fork, clone); cancelled: true when an extension vetoed. */
+		switchTo?: (o: { sessionFile?: string; sessionStore?: SessionStore }, reason: "resume" | "fork", position?: "at" | "before") => Promise<{ cancelled: boolean; text: string }>;
+	},
 ): Promise<Record<string, unknown>> {
 	const type = String(cmd.type ?? "");
 	const ok = (data?: unknown) => ({ type: "response", command: type, success: true, ...(data !== undefined ? { data } : {}) });
@@ -271,8 +290,72 @@ export async function rpcCommand(
 			});
 		case "export_html":
 			return ok({ path: ctx.exportHtml(typeof cmd.outputPath === "string" ? cmd.outputPath : undefined) });
-		case "get_entries":
-			return ok({ entries: rt.session.getEntries(), leafId: rt.session.leafId });
+		case "get_entries": {
+			// since: an entry id cursor; entries strictly after it (pi).
+			const all = rt.session.getEntries();
+			if (typeof cmd.since === "string") {
+				const i = all.findIndex((e) => e.id === cmd.since);
+				if (i < 0) return fail(`since: no entry ${cmd.since}`);
+				return ok({ entries: all.slice(i + 1), leafId: rt.session.leafId });
+			}
+			return ok({ entries: all, leafId: rt.session.leafId });
+		}
+		case "get_tree": {
+			// The session as a tree: {entry, children, label?, labelTimestamp?}[]; several roots
+			// when navigation created them or a parent chain is broken.
+			const entries = rt.session.getEntries();
+			const labels = rt.session.labels() as Map<string, { label?: string; timestamp?: string } | string>;
+			const byParent = new Map<string | null, typeof entries>();
+			for (const e of entries) {
+				const k = (e as { parentId?: string | null }).parentId ?? null;
+				byParent.set(k, [...(byParent.get(k) ?? []), e]);
+			}
+			const kids = (id: string | null): unknown[] => (byParent.get(id) ?? []).map((e) => {
+				const l = labels.get(e.id);
+				const lv = typeof l === "string" ? { label: l } : l?.label !== undefined ? { label: l.label, labelTimestamp: l.timestamp } : {};
+				return { entry: e, children: kids(e.id), ...lv };
+			});
+			return ok({ tree: kids(null), leafId: rt.session.leafId });
+		}
+		case "get_fork_messages": {
+			// User messages on the active branch, oldest first (pi: entryId + text).
+			const onPath = rt.session.branchIds();
+			const text = (e: { message?: { content?: unknown } }) => {
+				const c = e.message?.content;
+				return typeof c === "string" ? c : ((c as Array<{ type: string; text?: string }> | undefined) ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n");
+			};
+			return ok({ messages: rt.session.getEntries().filter((e) => e.type === "message" && (e as unknown as { message: { role: string } }).message.role === "user" && onPath.has(e.id)).map((e) => ({ entryId: e.id, text: text(e as never) })) });
+		}
+		case "switch_session": {
+			if (typeof cmd.sessionPath !== "string") return fail("switch_session: sessionPath required");
+			const r = await ctx.switchTo?.({ sessionFile: cmd.sessionPath }, "resume");
+			return ok({ cancelled: r?.cancelled ?? false });
+		}
+		case "fork": {
+			if (typeof cmd.entryId !== "string") return fail("fork: entryId required");
+			const e = rt.session.getEntry(cmd.entryId);
+			if (!e) return fail(`fork: no entry ${cmd.entryId}`);
+			const text = ((e as { message?: { content?: unknown } }).message?.content as Array<{ type: string; text?: string }> | string | undefined);
+			const r = await ctx.switchTo?.({ sessionStore: SessionStore.copyBranch(rt.session, sessionsRoot(process.env, rt.cwd), rt.cwd, (e as { parentId?: string | null }).parentId ?? null) }, "fork", "before");
+			return ok({ text: typeof text === "string" ? text : ((text ?? [])).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n"), cancelled: r?.cancelled ?? false });
+		}
+		case "clone": {
+			const r = await ctx.switchTo?.({ sessionStore: SessionStore.copyBranch(rt.session, sessionsRoot(process.env, rt.cwd), rt.cwd) }, "fork", "at");
+			return ok({ cancelled: r?.cancelled ?? false });
+		}
+		case "set_auto_compaction": {
+			if (typeof cmd.enabled !== "boolean") return fail("set_auto_compaction: enabled (boolean) required");
+			rt.compaction.enabled = cmd.enabled;
+			return ok({});
+		}
+		case "set_auto_retry": {
+			if (typeof cmd.enabled !== "boolean") return fail("set_auto_retry: enabled (boolean) required");
+			rt.autoRetry = cmd.enabled;
+			return ok({});
+		}
+		case "abort_retry":
+			rt.abortRetry();
+			return ok({});
 		default:
 			return fail(`Unknown command: ${type}`);
 	}
