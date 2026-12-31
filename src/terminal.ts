@@ -26,6 +26,26 @@ export function statusSequence(state: Status, opts: { kind?: string; msg?: strin
 }
 
 /**
+ * tsm's relaunch request (tsm 0.5.81+, OSC 7577 `relaunch=`): on this process's next exit, within
+ * a minute, tsm starts `argv` in the same pane and folder with the pane's env and token plus `env`.
+ * Windows has no execve; without this an /update'd ta stays alive as the new one's waiting parent.
+ */
+export function relaunchSequence(token: string, argv: string[], env: Record<string, string> = {}): string {
+	const keys = [`relaunch=${argv.map(b64).join(",")}`];
+	if (Object.keys(env).length) keys.push(`env=${b64(JSON.stringify(env))}`);
+	const body = keys.join(":");
+	const mac = createHash("sha256").update(`${body}:${token}`).digest("hex");
+	return `${ESC}]7577;${body}:mac=${mac}${ST}`;
+}
+
+/** The pane's tsm can relaunch an agent in place (TERM_PROGRAM=tsm, version 0.5.81 or newer). */
+export function tsmCanRelaunch(env: NodeJS.ProcessEnv = process.env): boolean {
+	if (env.TERM_PROGRAM !== "tsm" || !env.TERM_PROGRAM_VERSION) return false;
+	const [a = 0, b = 0, c = 0] = env.TERM_PROGRAM_VERSION.split(".").map((x) => Number.parseInt(x, 10) || 0);
+	return a > 0 || b > 5 || (b === 5 && c >= 81);
+}
+
+/**
  * OSC 7577 report (Program Resume Protocol): pid, time, argv|clear, cwd, then
  * mac = sha256(<body before ":mac="> + ":" + token) as hex. Plain SHA-256,
  * not HMAC, per the spec. The token itself is never sent.
