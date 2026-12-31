@@ -116,6 +116,42 @@ function formatError(r: Extract<CodemodeResult, { ok: false }>): string {
 	return `${head}\n\n${calls}`;
 }
 
+// Scripts running at once across the process, each up to MEMORY_LIMIT (pi: PI_CODEMODE_MAX_WORKERS,
+// default 2; others wait up to a minute in arrival order).
+const WORKER_WAIT_MS = 60_000;
+const maxWorkers = () => {
+	const v = Number(process.env.TA_CODEMODE_MAX_WORKERS ?? process.env.PI_CODEMODE_MAX_WORKERS);
+	return Number.isInteger(v) && v > 0 ? v : 2;
+};
+let activeWorkers = 0;
+const waiters: Array<() => void> = [];
+function reserveWorker(signal?: AbortSignal): Promise<"reserved" | "aborted" | "timeout"> {
+	if (signal?.aborted) return Promise.resolve("aborted");
+	if (activeWorkers < maxWorkers()) {
+		activeWorkers++;
+		return Promise.resolve("reserved");
+	}
+	return new Promise((resolve) => {
+		const grant = () => done("reserved");
+		const done = (r: "reserved" | "aborted" | "timeout") => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
+			const i = waiters.indexOf(grant);
+			if (i >= 0) waiters.splice(i, 1);
+			if (r === "reserved") activeWorkers++;
+			resolve(r);
+		};
+		const onAbort = () => done("aborted");
+		const timer = setTimeout(() => done("timeout"), WORKER_WAIT_MS);
+		waiters.push(grant);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+function releaseWorker(): void {
+	activeWorkers = Math.max(0, activeWorkers - 1);
+	if (activeWorkers < maxWorkers()) waiters[0]?.();
+}
+
 export interface CodemodeHost {
 	/** Tools a script may call (the active ones; codemode itself is left out). */
 	tools(): AgentTool<any>[];
@@ -183,9 +219,15 @@ export function makeCodemodeTool(host: CodemodeHost): AgentTool<any> {
 				return runTool(t, args, ctx.signal);
 			};
 			let result: CodemodeResult;
+			const slot = await reserveWorker(signal);
+			if (slot !== "reserved") {
+				await sandbox.close();
+				throw new Error(slot === "aborted" ? "aborted" : `codemode: no free worker after ${WORKER_WAIT_MS / 1000}s (PI_CODEMODE_MAX_WORKERS=${maxWorkers()})`);
+			}
 			try {
 				result = await sandbox.execute(code, { signal, store: readStore(host.branch()), pendingNamespaces: pendingNames, executePending });
 			} finally {
+				releaseWorker();
 				await sandbox.close();
 			}
 			const out = [...result.output];

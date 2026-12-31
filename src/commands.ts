@@ -368,6 +368,32 @@ export function changelog(repo: string, n = 5): string {
 		.trim();
 }
 
+/**
+ * The CHANGELOG.md sections after `from` up to `to` (newest first), or with `collapse` one line per
+ * release: its first bullet's bold lead or first sentence.
+ */
+export function changelogSince(md: string, from: string, to: string, collapse = false): string {
+	const cmp = (a: string, b: string) => {
+		const x = a.split(".").map(Number);
+		const y = b.split(".").map(Number);
+		for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+		return 0;
+	};
+	const out: string[] = [];
+	for (const part of md.split(/^## /m).slice(1)) {
+		const v = part.split("\n")[0]!.trim().split(/\s/)[0]!;
+		if (!/^\d+\.\d+\.\d+$/.test(v) || cmp(v, from) <= 0 || cmp(v, to) > 0) continue;
+		const body = part.slice(part.indexOf("\n") + 1).trim();
+		if (!collapse) out.push(`## ${v}\n\n${body}`);
+		else {
+			const first = body.split("\n").find((l) => l.startsWith("- ")) ?? body.split("\n")[0] ?? "";
+			const lead = /^- \*\*([^*]+)\*\*/.exec(first)?.[1] ?? first.replace(/^- /, "").split(/(?<=\.)\s/)[0];
+			out.push(`- **${v}**: ${lead.replace(/\.$/, "")}`);
+		}
+	}
+	return out.join(collapse ? "\n" : "\n\n");
+}
+
 // ---- /tree -----------------------------------------------------------------
 
 export interface TreeRow {

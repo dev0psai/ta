@@ -60,13 +60,10 @@ From pi 1.10's `docs/models-configuration.md`. ✓ = read and sent as pi does.
 | model `cost`, `inputLimits`, `promptCache`, `samplingParams`, `samplingParamsByThinkingLevel` | ✓ | passed to pi-ai, which applies them |
 | built-in provider key from its environment variable | ✓ | `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, … |
 
-## pi's settings.json keys ta does not read
+## pi's settings.json keys
 
-`cacheWarming`, `notices.cacheMisses`, `notices.cacheWarming`, `notices.compactionCosts`,
-`notices.reasoningDrops`, `warnings.anthropicExtraUsage` (no cache warming or per-request cost
-notices in ta), `codemode.inlineBudget` (ta's codemode lists every tool), `collapseChangelog`,
-`enableAnalytics` (ta sends no analytics), `selfUpdateCommand` (ta update knows brew, npm and the
-Windows installer). Every other key in pi 1.10's settings reference is read.
+Every key in pi 1.10's settings reference is read (0.9.26), except `enableAnalytics`: ta sends no
+analytics, so there is nothing to opt into.
 
 ## Against pi 1.10, by area (0.9.25)
 
@@ -75,5 +72,6 @@ Windows installer). Every other key in pi 1.10's settings reference is read.
 | CLI flags | every flag in `pi --help` |
 | slash commands | every command in pi's slash-commands reference |
 | RPC commands | all 33 in pi's rpc-commands reference (`test/rpc.test.ts`) |
-| tools | `read`, `bash`, `edit`, `write`; opt-in `ls`, `find`, `grep`, `codemode`, `powershell` (Windows). Not yet: `tool_search` |
-| environment | `PI_*` shell variables for tools (`PI_SESSION_ID`, `PI_MODEL`, …, also as `TA_*`). Not read: `PI_PACKAGE_DIR`, `PI_SELF_UPDATE_COMMAND`, `PI_SHARE_VIEWER_URL` (`/share` makes a gist), `PI_RADIUS_GATEWAY`, `PI_CODEMODE_MAX_WORKERS` |
+| tools | `read`, `bash`, `edit`, `write`; opt-in `ls`, `find`, `grep`, `codemode`, `tool_search`, `powershell` (Windows) |
+| MCP | servers from `mcp.json` with pi's `exposure` / `toolExposure` / `autoEnableCodemode` (0.9.26) |
+| environment | all of pi's except `PI_RADIUS_GATEWAY` (ta's `/bug` makes a GitHub issue, not a Radius upload) |

@@ -2,6 +2,37 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.26
+
+The rest of what pi 1.10 has and ta did not:
+
+- **MCP tool exposure** (`mcp.json` `exposure`, `toolExposure`, top-level `autoEnableCodemode`), as
+  in pi: `codemode` (the default; tools are called from codemode scripts and not declared to the
+  model, which keeps requests small), `deferred` (found and loaded with `tool_search`), `direct`,
+  `hidden`. A server with codemode tools turns codemode on; one with deferred tools turns
+  `tool_search` on. **This changes behaviour for existing MCP setups**: before, every MCP tool was
+  declared directly. Set `"exposure": "direct"` on a server to keep that.
+- **`tool_search`**: BM25 search (pi-codemode's ranker) over tools that are not declared, loading
+  the matches for the next request of the same run; loaded tools stay declared on that branch.
+- The prompt lists such servers (`mcp_servers` section) and, while codemode is on, what scripts can
+  call (`codemode` section; `codemode.inlineBudget` adds declarations). Changes are appended as a
+  system update, so earlier messages stay cached.
+- **Cache warming** (`cacheWarming`: `idle` default, `streaming`, `off`): keeps the provider's
+  prompt cache warm during a run and up to 30 minutes after, when pi-ai's estimate says it pays for
+  itself. Only models with a `promptCache` lifetime (Anthropic's, or a models.json entry with
+  `promptCache`). Extensions can override each decision (`cache_warming_decision`).
+- **Notices** (all off by default): `notices.cacheMisses`, `notices.reasoningDrops`,
+  `notices.compactionCosts`, `notices.cacheWarming`; and the Anthropic subscription warning
+  (`warnings.anthropicExtraUsage`, on by default).
+- **Release notes after an update** (from the bundled CHANGELOG.md); `collapseChangelog: true`
+  shows one line per release.
+- **Custom update command**: `PI_SELF_UPDATE_COMMAND` / `TA_SELF_UPDATE_COMMAND` or settings
+  `selfUpdateCommand` (Nix, mise, Guix): `ta update` runs it instead of brew/npm.
+- `PI_SHARE_VIEWER_URL` (`/share` also prints a viewer link), `PI_PACKAGE_DIR`,
+  `PI_CODEMODE_MAX_WORKERS` (codemode scripts running at once, default 2).
+- Fixed: tools that change during a run (tool_search, an extension's `setActiveTools`) are now
+  declared on the next request of the same run; before, the run kept its starting tool list.
+
 ## 0.9.25
 
 Compared again with pi 1.10 (CLI flags, slash commands, RPC commands, tools, env vars):
@@ -80,7 +111,7 @@ thinking off/high), on macOS and Windows:
 ## 0.9.20
 
 - **A prompt that starts with a file path is a prompt, not a command.** Dragging a file into the
-  terminal gives `/Users/me/Downloads/photo.jpg what is this?`; ta answered "unknown command
+  terminal gives `~/Downloads/photo.jpg what is this?`; ta answered "unknown command
   /Users/…". A leading path that exists (plain, backslash-escaped as macOS terminals paste it, or
   quoted) now goes to the model.
 - **Image paths in a prompt are attached as images**, like `@file`: the model cannot open a local
@@ -167,12 +198,12 @@ thinking off/high), on macOS and Windows:
     `ENOENT`;
   - "no model available" names the models.json path and `ta auth login <provider>`.
 - `docs/FIRST-RUN-TEST.md`: the test matrix (one provider per config: litellm, bifrost, tgr,
-  nanogpt, openrouter, gemini-studio answered; ds4-macstudio, synthetic, opencode-go, dashscope,
+  nanogpt, openrouter, gemini-studio answered; a local MLX server, synthetic, opencode-go, dashscope,
   minimax were down or over quota).
 
 ## 0.9.11
 
-- **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (x670:
+- **Fixed: a UTF-8 BOM in a config file made ta fail to start** with `Unexpected token '﻿'` (a Windows machine:
   `models.json` saved with a BOM, so every tab there exited). Every JSON file ta reads
   (`models.json`, `settings.json`, `auth.json`, `mcp.json`, `plugins.json`, keybindings, themes,
   package manifests, the update cache) is parsed with a leading BOM stripped; the files are never
