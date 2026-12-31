@@ -2,6 +2,16 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.33
+
+- **Running tabs survive a `brew upgrade` that deletes their version.** A plain `brew upgrade ta`
+  runs Homebrew's cleanup, which removed the keg 32 open tabs had started from; their next model
+  call failed with `Cannot find module …/openai-completions.js` (pi-ai loads its provider code at
+  the first request). ta now loads that code in the background at start, so model calls keep
+  working, and if a tab still needs code that is gone (a lazy command), it says so and reopens the
+  session on the installed version, as `/update` does.
+- README: update with `ta update`, or `HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade …` by hand.
+
 ## 0.9.32
 
 - **Slash commands from the phone.** A prompt starting with `/` from tsm's agent channel runs

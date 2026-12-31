@@ -124,6 +124,12 @@ forces OSC 7501 status on/off, `TA_PI_DIR` points at another agent directory,
 brew install dev0psai/ta/ta                   # macOS / Linux (Homebrew tap)
 ```
 
+Update with `ta update` (or `/update`): it keeps the versions running tabs use and removes them once
+no tab runs them. A plain `brew upgrade ta` also runs Homebrew's cleanup, which deletes the version
+open tabs started from; since 0.9.33 those tabs keep working (model calls) and reopen themselves on
+the new version if they need code that is gone. To upgrade with brew by hand without that:
+`HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade dev0psai/ta/ta`.
+
 Windows: `ta-X.Y.Z-setup.exe` from https://github.com/dev0psai/ta/releases/latest
 (needs Node.js 22+ from the official installer); `winget install DevOpsAI.ta` once the package
 is accepted into winget. Any OS with Node 22+: `npm install -g` the `ta-X.Y.Z.tgz` from the same

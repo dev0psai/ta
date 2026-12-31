@@ -187,6 +187,18 @@ export function shortId(id: string): string {
  * pathname is "/C:/Users/…", so /update's relaunch ran node on a file that does not
  * exist and the pane fell back to the shell (Windows, 2026-12-28).
  */
+/**
+ * A "Cannot find module" for a file of this very install that is gone from disk: the keg or
+ * package folder was deleted while the tab ran (not a missing dependency of a plugin).
+ */
+export function kegVanished(msg: string, dir: string = installDir()): boolean {
+	if (!/Cannot find (module|package)|ERR_MODULE_NOT_FOUND|ENOENT/.test(msg)) return false;
+	const m = /(\/[^\s'"]*?\/(?:Cellar\/ta|Cellar\/tim-agent|node_modules\/ta)\/)/.exec(msg) ?? /([A-Za-z]:\\[^\s'"]*?\\node_modules\\ta\\)/.exec(msg);
+	if (!m && !msg.includes(dir)) return false;
+	// The running package's own files are gone (the keg directory no longer exists).
+	return !existsSync(join(dir, "package.json"));
+}
+
 export function installDir(url: string = import.meta.url): string {
 	// PI_PACKAGE_DIR / TA_PACKAGE_DIR (pi): the package folder, for Nix/Guix store paths.
 	const forced = process.env.TA_PACKAGE_DIR || process.env.PI_PACKAGE_DIR;
@@ -561,6 +573,18 @@ export async function runTui(
 	let bugHinted = false;
 	const showError = (msg: string) => {
 		lastError = msg;
+		// The install this tab started from was removed under it (Homebrew cleanup deleted the keg):
+		// nothing in this process can load code any more. Say so, and reopen the session on the
+		// installed version, as /update does.
+		if (kegVanished(msg)) {
+			note(yellow(`ta ${version} was removed from disk while this tab ran it (Homebrew cleanup). Reopening this session on the installed version…`));
+			void (async () => {
+				const mine = runningPackage(currentPackageDir(installDir()));
+				if (mine && existsSync(join(currentPackageDir(installDir()), "dist", "cli.js"))) await relaunch(mine.version);
+				else note(red(`no ta install found to reopen on: run \`ta --session ${rt.session.id.slice(0, 8)}\` in a shell`));
+			})();
+			return;
+		}
 		note(red(`error: ${msg}`));
 		// Anything that is not a known user/environment failure may be a ta bug: offer /bug once.
 		if (!bugHinted && isStrangeError(msg)) {
@@ -2399,7 +2423,15 @@ export async function runTui(
 				note(yellow("wait for the run to finish (or Esc) before /" + text.slice(1).split(" ")[0]));
 				return;
 			}
-			if (await command(text)) {
+			let handled: boolean;
+			try {
+				handled = await command(text);
+			} catch (e) {
+				// A command that failed to load its code (the install deleted under this tab) or broke.
+				showError((e as Error).message);
+				return;
+			}
+			if (handled) {
 				tui.requestRender();
 				return;
 			}

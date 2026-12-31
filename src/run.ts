@@ -26,7 +26,7 @@ import {
 import { agentDir, piSettings, sessionsRoot as sessionsRootOf, SUPPORTED_APIS, type Catalog, catalogRefs, homeProvider, DEFAULT_HOME_PROVIDER, loadCatalog, type ModelSpec, modelsPath, normalizeModelId, parseRef, type ProviderSpec, refOf, providerKeyAsync, quickApiKey, runKeyCommandAsync } from "./config.ts";
 import { assess } from "./guard.ts";
 import { Hindsight, loadHindsight } from "./hindsight.ts";
-import { buildRegistry, pluginSpec, resolveHeaders, thinkingUnexpressed } from "./model.ts";
+import { buildRegistry, pluginSpec, preloadApiModules, resolveHeaders, thinkingUnexpressed } from "./model.ts";
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
@@ -385,6 +385,9 @@ export class Runtime {
 				this.pendingRules = history.at(-1);
 			}
 		}
+		// Provider API code is loaded now, in the background, while this install is surely on disk
+		// (a Homebrew cleanup can delete it under a running tab; see model.ts).
+		void preloadApiModules();
 		this.agent = new Agent({
 			initialState: {
 				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
