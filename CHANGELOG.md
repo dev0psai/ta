@@ -2,6 +2,16 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.31
+
+- **Session options from the phone** (tsm's agent channel): `get_state` (model, the models
+  `/model` can pick with name/provider/scoped, thinking and its levels, session name and id,
+  context used/window, token totals, running), `set_model {model}`, `set_thinking {level}`,
+  `compact {instructions?}` and `new_session` (refused while a run is going or a dialog is open),
+  `set_name {name}`. Each answers `command_result` with the new state in `result`.
+- The phone hears changes: a `state` event goes out whenever model, thinking level or name change
+  (from the terminal, Ctrl+P, Shift+Tab, an extension or the phone) and when the session changes.
+
 ## 0.9.30
 
 - **`/update` on Windows inside tsm 0.5.81+ leaves no old process behind.** Windows has no

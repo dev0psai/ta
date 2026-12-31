@@ -1016,6 +1016,15 @@ export async function runTui(
 			rt = r;
 			wirePluginUi();
 			tsmEvents.session({ sessionId: r.session.id, sessionPath: r.session.path, cwd: opts.cwd, model: r.modelId, version, name: r.session.settings().name });
+			// The phone's chat follows model, thinking and name changes from anywhere, and a new session.
+			// (sendPhoneState is defined further down: before that, at startup, there is nothing to send.)
+			const send = () => {
+				try {
+					sendPhoneState();
+				} catch {}
+			};
+			r.onStateChange = () => queueMicrotask(send);
+			queueMicrotask(send);
 		},
 		onLoopGuard: (m) => note(yellow(`  ${m}`)),
 	});
@@ -2460,8 +2469,92 @@ export async function runTui(
 
 	editor.onSubmit = (t) => void submit(t, false);
 	// Commands from tsm (the phone): the same paths as the keyboard, so the terminal shows them.
+	/** The session's state for the phone (get_state, and the "state" event on every change). */
+	const phoneState = () => {
+		const m = rt.agent.state.model as { id?: string; name?: string; provider?: string; contextWindow?: number };
+		const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+		for (const x of rt.agent.state.messages) {
+			const u = (x as { role: string; usage?: Partial<typeof usage> }).role === "assistant" ? (x as { usage?: Partial<typeof usage> }).usage : undefined;
+			if (u) for (const k of ["input", "output", "cacheRead", "cacheWrite"] as const) usage[k] += u[k] ?? 0;
+		}
+		usage.total = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+		const scoped = new Set(cycleModels());
+		return {
+			model: rt.modelId,
+			models: rt.modelIds().map((id) => {
+				let name = id;
+				let provider = "";
+				try {
+					const r = rt.resolveRef(id);
+					provider = r.provider;
+					name = r.spec.name ?? r.spec.id;
+				} catch {}
+				return { id, name, provider, scoped: scoped.has(id) };
+			}),
+			thinking: String(rt.agent.state.thinkingLevel),
+			thinkingLevels: rt.thinkingLevels(),
+			sessionName: rt.session.settings().name ?? null,
+			sessionId: rt.session.id,
+			contextUsed: rt.contextTokens(),
+			contextWindow: m.contextWindow ?? null,
+			tokens: usage,
+			running,
+		};
+	};
+	/** Tell the phone what changed (model, thinking, name, a new session). */
+	const sendPhoneState = () => {
+		try {
+			tsmEvents.raw({ type: "state", ...phoneState() });
+		} catch {}
+	};
 	tsmEvents.onCommand = async (c) => {
 		const text = String(c.message ?? "").trim();
+		// The phone's session options: plain JSON, same effect as the slash command.
+		switch (c.type) {
+			case "get_state":
+				return phoneState();
+			case "set_model": {
+				const id = String(c.model ?? "").trim();
+				if (!id) throw new Error("model required");
+				// The phone picks from get_state's list. (/model also takes any router alias typed by hand;
+				// a phone sending an unlisted name is a typo or an old list.)
+				if (!rt.modelIds().includes(id)) throw new Error(`unknown model ${id}: pick one of get_state's models`);
+				if (pendingInput) throw new Error("the agent is waiting for an answer in the terminal");
+				await rt.selectModel(id);
+				thinkingBorder();
+				note(gray(`model ${rt.modelId} (from the phone)`));
+				return phoneState();
+			}
+			case "set_thinking": {
+				const level = String(c.level ?? "").trim();
+				if (!rt.thinkingLevels().includes(level as never)) throw new Error(`thinking level must be one of ${rt.thinkingLevels().join(", ")}`);
+				rt.setThinking(level);
+				thinkingBorder();
+				note(gray(`thinking ${level} (from the phone)`));
+				return phoneState();
+			}
+			case "set_name": {
+				const name = String(c.name ?? "").trim();
+				if (!name) throw new Error("name required");
+				rt.rename(name);
+				note(gray(`name: ${name} (from the phone)`));
+				return phoneState();
+			}
+			case "compact": {
+				if (running) throw new Error("busy: a run is going; try when it has finished");
+				if (pendingInput || tui.hasOverlay()) throw new Error("a dialog is open in the terminal");
+				const focus = String((c as { instructions?: string }).instructions ?? "").trim();
+				await command(focus ? `/compact ${focus}` : "/compact");
+				sendPhoneState();
+				return phoneState();
+			}
+			case "new_session": {
+				if (running) throw new Error("busy: a run is going; try when it has finished");
+				if (pendingInput || tui.hasOverlay()) throw new Error("a dialog is open in the terminal");
+				await command("/new");
+				return phoneState();
+			}
+		}
 		if (c.type === "abort") {
 			if (running) {
 				bashAbort?.abort();
