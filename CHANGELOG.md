@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.30
+
+- **`/update` on Windows inside tsm 0.5.81+ leaves no old process behind.** Windows has no
+  `execve`, so the old ta used to stay alive as the new one's waiting parent (100-250 MB per tab).
+  ta now asks tsm to start the new version in the same pane when it exits (OSC 7577 `relaunch=`,
+  signed with the pane token) and passes on its `TA_*` / `PI_*` variables. Older tsm and other
+  terminals keep the previous way.
+
 ## 0.9.29
 
 - **RPC `set_model` without a model id no longer breaks the session.** `{"type":"set_model",

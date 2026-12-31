@@ -71,3 +71,24 @@ test("/update restarts on a newer installed version without asking GitHub", asyn
 	assert.ok(local > 0, "compares the installed package with the running version");
 	assert.ok(!block.slice(0, block.indexOf("selfUpdate(")).includes("latestRelease("), "no GitHub lookup before the local check");
 });
+
+test("tsm relaunch request (OSC 7577 relaunch=): argv, env, MAC as tsm checks it; version gate", async () => {
+	const { createHash } = await import("node:crypto");
+	const { relaunchSequence, tsmCanRelaunch } = await import("../src/terminal.ts");
+	const seq = relaunchSequence("tok123", ["C:\\node.exe", "C:\\ta\\dist\\cli.js", "--session", "abc"], { TA_UPDATED_FROM: "0.9.28" });
+	const m = /^\x1b\]7577;(.*)\x1b\\$/.exec(seq);
+	assert.ok(m, "OSC 7577 framing");
+	const data = m![1]!;
+	const i = data.lastIndexOf(":mac=");
+	const body = data.slice(0, i);
+	assert.equal(data.slice(i + 5), createHash("sha256").update(`${body}:tok123`).digest("hex"), "tsm's MAC check passes");
+	const kv = Object.fromEntries(body.split(":").map((x) => [x.slice(0, x.indexOf("=")), x.slice(x.indexOf("=") + 1)]));
+	assert.deepEqual(kv.relaunch!.split(",").map((x) => Buffer.from(x, "base64").toString("utf8")), ["C:\\node.exe", "C:\\ta\\dist\\cli.js", "--session", "abc"]);
+	assert.deepEqual(JSON.parse(Buffer.from(kv.env!, "base64").toString("utf8")), { TA_UPDATED_FROM: "0.9.28" });
+	assert.ok(!seq.includes("tok123"), "the token itself is never sent");
+	assert.equal(tsmCanRelaunch({ TERM_PROGRAM: "tsm", TERM_PROGRAM_VERSION: "0.5.81" }), true);
+	assert.equal(tsmCanRelaunch({ TERM_PROGRAM: "tsm", TERM_PROGRAM_VERSION: "0.5.80" }), false);
+	assert.equal(tsmCanRelaunch({ TERM_PROGRAM: "tsm", TERM_PROGRAM_VERSION: "0.6.0" }), true);
+	assert.equal(tsmCanRelaunch({ TERM_PROGRAM: "ghostty", TERM_PROGRAM_VERSION: "1.2.0" }), false);
+	assert.equal(tsmCanRelaunch({}), false);
+});

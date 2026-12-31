@@ -86,7 +86,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { TsmEvents } from "./tsm-events.ts";
-import { TerminalReporter } from "./terminal.ts";
+import { TerminalReporter, relaunchSequence, tsmCanRelaunch } from "./terminal.ts";
 import { registerInstance, unregisterInstance } from "./instances.ts";
 import { bugTitle, buildBugReport, isStrangeError, reportFile, transcriptTail } from "./bugreport.ts";
 
@@ -1507,6 +1507,18 @@ export async function runTui(
 			} catch (e) {
 				process.stdout.write(`execve failed (${(e as Error).message}); starting a child instead\n`);
 			}
+		}
+		// No execve (Windows) inside tsm 0.5.81+: ask tsm to start the new version in this pane when
+		// we exit, so no old ta stays behind as a waiting parent (100-250 MB per tab on x670).
+		if (token && tsmCanRelaunch(process.env)) {
+			// tsm starts it with the pane's environment, not this process's: carry what this ta was
+			// started with (data folder, settings variables set in the shell before `ta`).
+			const carry: Record<string, string> = { TA_UPDATED_FROM: version };
+			for (const [k, v] of Object.entries(process.env)) if (v !== undefined && /^(TA_|PI_|TIM_AGENT_)[A-Za-z0-9_]*$/.test(k) && k !== "TA_UPDATED_FROM") carry[k] = v;
+			process.stdout.write(relaunchSequence(token, [process.execPath, ...process.execArgv, cli, ...argv], carry));
+			await new Promise((r) => setTimeout(r, 200));
+			exitResolve(0);
+			return;
 		}
 		const r = spawnSync(process.execPath, [...process.execArgv, cli, ...argv], { stdio: "inherit", env });
 		if (r.error || (r.status && r.status !== 0 && r.status !== 130)) {
