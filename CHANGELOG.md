@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.27
+
+- **A pasted picture (Ctrl+V) is shown right away** in the transcript, drawn like sent pictures,
+  not only as a note.
+- **Enter on an empty editor sends pasted pictures on their own** (the message shows
+  `(1 image)`; the model gets just the image, no empty text). During a run they stay attached
+  for the next message.
+
 ## 0.9.26
 
 The rest of what pi 1.10 has and ta did not:

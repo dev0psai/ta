@@ -2054,7 +2054,7 @@ export class Runtime {
 			images = [];
 		}
 		// Attached images (Ctrl+V paste, @file.png): image content blocks.
-		const userMsg = { role: "user", content: images.length ? [{ type: "text", text: body }, ...images] : body, timestamp: Date.now() } as AgentMessage;
+		const userMsg = { role: "user", content: images.length ? [...(body.trim() ? [{ type: "text", text: body }] : []), ...images] : body, timestamp: Date.now() } as AgentMessage;
 		input.push(userMsg);
 		if (this.plugins) {
 			await this.plugins.emit("input", { text, source: "interactive" });
