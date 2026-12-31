@@ -1569,10 +1569,12 @@ export async function runTui(
 				// All tabs share one install: when another install on this machine already has the
 				// new release, this tab only has to restart on it (no network, no reinstall).
 				if (!force) {
+					// What the install on disk holds now. Newer than this tab: restart on it without
+					// asking GitHub at all (another tab or brew already updated it; GitHub's anonymous
+					// API limit, 60/h, runs out when many tabs update at once).
 					const mine = runningPackage(currentPackageDir(installDir()));
-					const latest = await latestRelease(process.env, undefined, undefined, true).catch(() => undefined);
-					if (mine && latest && compareVersions(latest, mine.version) <= 0) {
-						note(green(`ta ${latest.replace(/^v/, "")} is installed; restarting this session on it…`));
+					if (mine && compareVersions(mine.version, version) > 0) {
+						note(green(`ta ${mine.version} is installed; restarting this session on it…`));
 						await relaunch(mine.version);
 						return true;
 					}
