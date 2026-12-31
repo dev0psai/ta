@@ -453,6 +453,25 @@ export async function pinDependencies(npm: { cmd: string; args: string[] }, pkgD
 	await run(npm.cmd, [...npm.args, "ci", "--omit=dev", "--ignore-scripts", "--no-fund", "--no-audit"], { cwd: pkgDir, timeout: 600_000 });
 }
 
+/**
+ * pi's custom update command: TA_SELF_UPDATE_COMMAND / PI_SELF_UPDATE_COMMAND (split on spaces),
+ * else settings.json "selfUpdateCommand" (an argv array, data-folder settings only).
+ * Placeholders: {packageName}, {version}, {installSpec}.
+ */
+export function selfUpdateCommand(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+	const v = env.TA_SELF_UPDATE_COMMAND || env.PI_SELF_UPDATE_COMMAND;
+	if (v?.trim()) return v.trim().split(/\s+/);
+	try {
+		const dir = env.TA_AGENT_DIR || env.PI_CODING_AGENT_DIR || join(process.env.HOME ?? process.env.USERPROFILE ?? "", ".pi", "agent");
+		const f = join(dir, "settings.json");
+		if (!existsSync(f)) return undefined;
+		const c = parseJson<{ selfUpdateCommand?: unknown }>(readFileSync(f, "utf8")).selfUpdateCommand;
+		return Array.isArray(c) && c.length && c.every((x) => typeof x === "string") ? (c as string[]) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 export interface UpdateResult {
 	from: string;
 	to: string;
@@ -498,6 +517,22 @@ export async function selfUpdate(current: string, o: { force?: boolean; log?: (m
 	// Up to date only when every install on this machine is: the copy running can be current while
 	// another one is behind (the second of two installs, or a Homebrew install still on the old
 	// tim-agent formula). Those are updated, the current ones are left alone.
+	// pi's custom update command (TA_/PI_SELF_UPDATE_COMMAND, settings "selfUpdateCommand"): a
+	// wrapper or another package manager (Nix, mise, Guix) owns the install; ta only runs it.
+	const custom = selfUpdateCommand(env);
+	if (custom) {
+		if (to === current && !o.force) return undefined;
+		const argv = custom.map((a) => a.replaceAll("{packageName}", "ta").replaceAll("{version}", to).replaceAll("{installSpec}", `ta@${to}`));
+		log(`running ${argv.join(" ")}`);
+		const result: UpdateResult = { from: current, to, installed: [], failed: {} };
+		try {
+			await run(argv[0]!, argv.slice(1), { timeout: 900_000 });
+			result.installed.push(`(custom) ${argv[0]}`);
+		} catch (e) {
+			result.failed[`(custom) ${argv[0]}`] = (e as Error).message.split("\n")[0] ?? "failed";
+		}
+		return result;
+	}
 	if (to === current && !o.force && installsBehind(found, to).length === 0) return undefined;
 	const result: UpdateResult = { from: current, to, installed: [], failed: {} };
 	// Homebrew: the tap holds each release; upgrade through brew (never npm into its keg).

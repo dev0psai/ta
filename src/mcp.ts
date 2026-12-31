@@ -26,6 +26,40 @@ export interface McpServerSpec {
 	timeout?: number;
 	description?: string;
 	source: string;
+	/** pi: how the model reaches the server's tools (default codemode; "codemode-deferred" = codemode). */
+	exposure?: McpExposure;
+	/** pi: per-tool exposure; exact names win over "*" patterns, first matching pattern wins. */
+	toolExposure?: Record<string, McpExposure>;
+}
+
+export type McpExposure = "direct" | "codemode" | "deferred" | "hidden";
+
+/** A tool with pi's exposure and namespace (MCP tools, extension tools registered with them). */
+export type ExposedTool = AgentTool<any> & { exposure?: McpExposure | "model-only"; namespace?: { name: string; aliases?: string[]; description?: string; instructions?: string } };
+const EXPOSURES = new Set(["direct", "codemode", "deferred", "hidden"]);
+
+/** pi's getMcpToolExposure: a tool's exposure from toolExposure (exact, then patterns) or the server's. */
+export function mcpToolExposure(spec: Pick<McpServerSpec, "exposure" | "toolExposure">, tool: string): McpExposure {
+	const o = spec.toolExposure ?? {};
+	if (o[tool] !== undefined) return o[tool];
+	for (const [pattern, e] of Object.entries(o)) {
+		if (!pattern.includes("*")) continue;
+		const re = new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+		if (re.test(tool)) return e;
+	}
+	return spec.exposure ?? "codemode";
+}
+
+/** Normalize a config exposure value ("codemode-deferred" is pi's alias for codemode). */
+function exposureOf(v: unknown): McpExposure | undefined {
+	const x = v === "codemode-deferred" ? "codemode" : v;
+	return typeof x === "string" && EXPOSURES.has(x) ? (x as McpExposure) : undefined;
+}
+
+/** Parameter names every provider accepts (pi: isMcpInputSchemaDeclarable). */
+export function declarableSchema(schema: unknown): boolean {
+	const props = (schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {};
+	return Object.keys(props).every((k) => /^[A-Za-z0-9_.-]+$/.test(k));
 }
 
 export type McpState = "off" | "connecting" | "connected" | "failed" | "needs-auth";
@@ -78,15 +112,39 @@ export function loadMcpConfig(agentDir: string, cwd: string, trusted: boolean): 
 		for (const [name, s] of Object.entries(j.mcpServers ?? {})) {
 			if (!/^[A-Za-z0-9_-]+$/.test(name)) continue;
 			const prev = out.get(name);
-			// A project entry without command/url/type only overrides enabled (pi).
+			// A project entry without command/url/type only overrides enabled, exposure, toolExposure (pi).
 			if (prev && !s.command && !s.url && !s.type) {
 				if (s.enabled !== undefined) prev.enabled = s.enabled;
+				if (exposureOf(s.exposure)) prev.exposure = exposureOf(s.exposure);
+				if (s.toolExposure) prev.toolExposure = { ...(prev.toolExposure ?? {}), ...normToolExposure(s.toolExposure) };
 				continue;
 			}
-			out.set(name, { ...s, name, source: f } as McpServerSpec);
+			out.set(name, { ...s, name, source: f, exposure: exposureOf(s.exposure), toolExposure: s.toolExposure ? normToolExposure(s.toolExposure) : undefined } as McpServerSpec);
 		}
 	}
 	return [...out.values()];
+}
+
+function normToolExposure(o: Record<string, unknown>): Record<string, McpExposure> {
+	const out: Record<string, McpExposure> = {};
+	for (const [k, v] of Object.entries(o)) {
+		const e = exposureOf(v);
+		if (e) out[k] = e;
+	}
+	return out;
+}
+
+/** mcp.json top level "autoEnableCodemode" (default true); a project file overrides the user's. */
+export function mcpAutoEnableCodemode(agentDir: string, cwd: string, trusted: boolean): boolean {
+	let v = true;
+	for (const f of [join(agentDir, "mcp.json"), ...(trusted ? projectDirs(cwd).reverse().map((d) => join(d, "mcp.json")) : [])]) {
+		if (!existsSync(f)) continue;
+		try {
+			const j = parseJson<{ autoEnableCodemode?: unknown }>(readFileSync(f, "utf8"));
+			if (typeof j.autoEnableCodemode === "boolean") v = j.autoEnableCodemode;
+		} catch {}
+	}
+	return v;
 }
 
 /** Tool naming: mcp__<server>__<tool>, non [A-Za-z0-9_] -> _. */
@@ -288,6 +346,8 @@ export class McpHub {
 	private conns = new Map<string, Connection>();
 	private status = new Map<string, McpStatus>();
 	private toolDefs = new Map<string, McpToolDef[]>();
+	/** The server's instructions from initialize (a one-line summary goes into the prompt). */
+	readonly instructions = new Map<string, string>();
 	/** Last 401 challenge per server (its resource_metadata starts discovery). */
 	readonly wwwAuth = new Map<string, string | null>();
 
@@ -366,7 +426,8 @@ export class McpHub {
 		this.onChange?.();
 		try {
 			await c.start();
-			await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: { roots: {} }, clientInfo: { name: "ta", version: "1" } });
+			const init = (await c.request("initialize", { protocolVersion: "2025-06-18", capabilities: { roots: {} }, clientInfo: { name: "ta", version: "1" } })) as { instructions?: string } | undefined;
+			if (typeof init?.instructions === "string") this.instructions.set(name, init.instructions);
 			c.notify("notifications/initialized");
 			const tools: McpToolDef[] = [];
 			let cursor: string | undefined;
@@ -402,14 +463,21 @@ export class McpHub {
 		return [...this.status.values()];
 	}
 
-	/** Agent tools for every connected server. */
-	tools(): AgentTool<any>[] {
-		const out: AgentTool<any>[] = [];
+	/** Agent tools for every connected server, with their exposure (hidden ones left out). */
+	tools(): ExposedTool[] {
+		const out: ExposedTool[] = [];
 		for (const [server, defs] of this.toolDefs) {
 			const conn = this.conns.get(server);
 			if (!conn) continue;
+			const spec = this.spec(server);
 			for (const d of defs) {
+				let exposure = mcpToolExposure(spec ?? {}, d.name);
+				if (exposure === "hidden") continue;
+				// A direct tool whose parameter names providers reject would fail every request: codemode only (pi).
+				if (exposure === "direct" && !declarableSchema(d.inputSchema)) exposure = "codemode";
 				out.push({
+					exposure,
+					namespace: { name: `mcp__${server}`, aliases: [server], description: spec?.description ?? this.instructions.get(server)?.split("\n")[0]?.slice(0, 250) },
 					name: mcpToolName(server, d.name),
 					label: `${server}:${d.name}`,
 					description: (d.description ?? `${d.name} (MCP server ${server})`).slice(0, 1024),

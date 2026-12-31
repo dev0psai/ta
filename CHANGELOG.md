@@ -2,6 +2,37 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.26
+
+The rest of what pi 1.10 has and ta did not:
+
+- **MCP tool exposure** (`mcp.json` `exposure`, `toolExposure`, top-level `autoEnableCodemode`), as
+  in pi: `codemode` (the default; tools are called from codemode scripts and not declared to the
+  model, which keeps requests small), `deferred` (found and loaded with `tool_search`), `direct`,
+  `hidden`. A server with codemode tools turns codemode on; one with deferred tools turns
+  `tool_search` on. **This changes behaviour for existing MCP setups**: before, every MCP tool was
+  declared directly. Set `"exposure": "direct"` on a server to keep that.
+- **`tool_search`**: BM25 search (pi-codemode's ranker) over tools that are not declared, loading
+  the matches for the next request of the same run; loaded tools stay declared on that branch.
+- The prompt lists such servers (`mcp_servers` section) and, while codemode is on, what scripts can
+  call (`codemode` section; `codemode.inlineBudget` adds declarations). Changes are appended as a
+  system update, so earlier messages stay cached.
+- **Cache warming** (`cacheWarming`: `idle` default, `streaming`, `off`): keeps the provider's
+  prompt cache warm during a run and up to 30 minutes after, when pi-ai's estimate says it pays for
+  itself. Only models with a `promptCache` lifetime (Anthropic's, or a models.json entry with
+  `promptCache`). Extensions can override each decision (`cache_warming_decision`).
+- **Notices** (all off by default): `notices.cacheMisses`, `notices.reasoningDrops`,
+  `notices.compactionCosts`, `notices.cacheWarming`; and the Anthropic subscription warning
+  (`warnings.anthropicExtraUsage`, on by default).
+- **Release notes after an update** (from the bundled CHANGELOG.md); `collapseChangelog: true`
+  shows one line per release.
+- **Custom update command**: `PI_SELF_UPDATE_COMMAND` / `TA_SELF_UPDATE_COMMAND` or settings
+  `selfUpdateCommand` (Nix, mise, Guix): `ta update` runs it instead of brew/npm.
+- `PI_SHARE_VIEWER_URL` (`/share` also prints a viewer link), `PI_PACKAGE_DIR`,
+  `PI_CODEMODE_MAX_WORKERS` (codemode scripts running at once, default 2).
+- Fixed: tools that change during a run (tool_search, an extension's `setActiveTools`) are now
+  declared on the next request of the same run; before, the run kept its starting tool list.
+
 ## 0.9.25
 
 Compared again with pi 1.10 (CLI flags, slash commands, RPC commands, tools, env vars):

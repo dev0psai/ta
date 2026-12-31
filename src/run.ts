@@ -2,8 +2,8 @@
 // tools, sessions (v3 JSONL), Hindsight, the risk gate and terminal status.
 
 import { join } from "node:path";
-import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
-import { getCurrentSystemMessage, getCurrentSystemPrompt, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError, type Provider } from "@earendil-works/pi-ai";
+import { Agent, type AgentEvent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
+import { getCacheWarmingRequestOptions, getCurrentSystemMessage, getCurrentSystemPrompt, getSupportedThinkingLevels, isContextOverflow, isRetryableAssistantError, type Provider } from "@earendil-works/pi-ai";
 import {
 	type CompactionSettings,
 	estimateContextTokens,
@@ -30,10 +30,13 @@ import { buildRegistry, pluginSpec, resolveHeaders, thinkingUnexpressed } from "
 import { contextBlock, contextFiles, staleContextFiles, systemMdBase, systemPrompt } from "./prompt.ts";
 import { cwdDirName, findSessionFile, lockSession, SessionStore, unlockSession } from "./session.ts";
 import { expandTemplate, listSessions, loadTemplates, type Template } from "./commands.ts";
-import { loadMcpConfig, McpHub } from "./mcp.ts";
+import { type ExposedTool, loadMcpConfig, mcpAutoEnableCodemode, McpHub } from "./mcp.ts";
 import { isTrusted, setTrusted } from "./user-settings.ts";
 import { selectTools } from "./args.ts";
 import { CODEMODE_TOOL, makeCodemodeTool } from "./codemode.ts";
+import { makeToolSearchTool, TOOL_SEARCH, TOOL_SEARCH_ENTRY } from "./tool-search.ts";
+import { CacheWarmer, cacheWarmedNotice, cacheWarmingMode } from "./cache-warmer.ts";
+import { ANTHROPIC_SUBSCRIPTION_WARNING, cacheMissNotice, detectCacheMiss, isAnthropicSubscriptionKey, noticesOf, reasoningDropNotice, summaryCostNotice } from "./notices.ts";
 import { authPath, builtinProviderById, FileCredentialStore, readAuth } from "./auth.ts";
 import { existsSync as fileExists, readFileSync as readText } from "node:fs";
 import { dirname, resolve, resolve as resolvePath } from "node:path";
@@ -387,7 +390,7 @@ export class Runtime {
 				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
 				model,
 				thinkingLevel: level,
-				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...makeSearchTools(o.cwd), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool()])),
+				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...makeSearchTools(o.cwd), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool(), this.toolSearchTool()])),
 				messages: history,
 			},
 			// Through this.models so /model can swap the registry in place.
@@ -414,6 +417,16 @@ export class Runtime {
 						this.noteOnce(`${m.provider}/${m.id}:off`, `${m.provider}/${m.id} cannot turn thinking off; using "${levels[0]}"`);
 					}
 				}
+				// Keep this request's prompt cache warm while the conversation still extends it (pi).
+				if ((opt as { sessionId?: string } | undefined)?.sessionId === this.session.id) {
+					const sent = this.agent.state.messages;
+					const reqModel = m;
+					this.cacheWarmer.start({ model: m as never, context: c as never, options: { ...(o2 as object) } as never }, () => {
+						const cur = this.agent.state.messages;
+						const mm = this.agent.state.model;
+						return mm.provider === reqModel.provider && mm.id === reqModel.id && sent.length <= cur.length && sent.every((x, i) => cur[i] === x);
+					});
+				}
 				return this.models.streamSimple(m, c, o2 as never);
 			},
 			sessionId: this.session.id,
@@ -439,6 +452,15 @@ export class Runtime {
 				}),
 			steeringMode: mine.steeringMode ?? "one-at-a-time",
 			followUpMode: mine.followUpMode ?? "one-at-a-time",
+			// Tools changed during the last turn (tool_search loaded some, an extension called
+			// setActiveTools): hand them to the loop before it declares the next request's tools,
+			// so the model can call them on the very next request of this run.
+			prepareNextTurnWithContext: ({ context }) => {
+				const tools = this.agent.state.tools;
+				const runTools = context.tools ?? [];
+				if (tools.length === runTools.length && tools.every((t, i) => t === runTools[i])) return undefined;
+				return { context: { ...context, tools: tools.slice() } };
+			},
 			// Between turns of a run (after tool results), like prepareNextTurn.
 			prepareRequest: async ({ context, model, thinkingLevel }, signal) => {
 				if (this.compacting) return undefined;
@@ -448,6 +470,10 @@ export class Runtime {
 				// Ctrl+P / Shift+Tab / /model / /thinking) must reach the next request.
 				const update: { context?: typeof context; model?: typeof model; thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" } = {};
 				if (did || this.contextDirty) update.context = { ...context, messages: this.agent.state.messages.slice() };
+				// A late tool change (no turn boundary in between): run it from this request on.
+				const tools = this.agent.state.tools;
+				const runTools = (update.context ?? context).tools ?? [];
+				if (tools.length !== runTools.length || tools.some((t, i) => t !== runTools[i])) update.context = { ...(update.context ?? context), tools: tools.slice() };
 				this.contextDirty = false;
 				const cur = this.agent.state.model;
 				if (cur && (cur.id !== model.id || cur.provider !== model.provider)) update.model = cur;
@@ -579,14 +605,26 @@ export class Runtime {
 		});
 		this.agent.subscribe((e) => {
 			o.onEvent?.(e);
+			// pi's notices.cacheMisses / notices.reasoningDrops: checked before the message is saved
+			// (the branch then still ends with the previous response).
+			if (e.type === "message_end" && (e.message as { role?: string }).role === "assistant") this.turnNotices(e.message as never);
 			if (e.type === "message_end") this.persist();
 			else if (e.type === "tool_execution_start") { running.set(e.toolCallId, activityOf(e.toolName, (e.args ?? {}) as Record<string, unknown>, o.cwd)); showActivity(); }
 			else if (e.type === "tool_execution_end") { running.delete(e.toolCallId); if (this.agent.state.isStreaming) showActivity(); }
-			else if (e.type === "agent_end") running.clear();
+			else if (e.type === "agent_end") {
+				running.clear();
+				this.cacheWarmer.onAgentSettled();
+			}
 		});
 
 		this.templates = this.findTemplates();
+		// Tools tool_search loaded earlier on this branch stay declared (pi).
+		for (const e of this.session.branch()) {
+			const d = (e as { type: string; customType?: string; data?: { loaded?: unknown } }).type === "custom" && (e as { customType?: string }).customType === TOOL_SEARCH_ENTRY ? (e as { data?: { loaded?: unknown } }).data : undefined;
+			if (Array.isArray(d?.loaded)) for (const n of d.loaded) if (typeof n === "string") this.loadedByToolSearch.add(n);
+		}
 		if (env.TA_MCP !== "0" && !o.noMcp) {
+			this.autoCodemode = mcpAutoEnableCodemode(agentDir(env), o.cwd, isTrusted(o.cwd, env));
 			const specs = loadMcpConfig(agentDir(env), o.cwd, isTrusted(o.cwd, env));
 			// Also without mcp.json servers: extensions may register some (pi.registerMcpServer).
 			this.mcp = new McpHub(specs, env, o.cwd, new Set(loadUserSettings(env).mcpDisabled ?? []), () => {
@@ -725,10 +763,147 @@ export class Runtime {
 	}
 
 	/** Every tool there is (before --tools / defaultTools / setActiveTools pick). */
-	private allToolDefs() {
+	private allToolDefs(): AgentTool<any>[] {
 		const env = this.o.env ?? process.env;
-		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...makeSearchTools(this.o.cwd), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool()]);
+		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...makeSearchTools(this.o.cwd), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool(), this.toolSearchTool()]);
 	}
+
+	/** tool_search: loads codemode/deferred tools for the next call, recorded on the branch. */
+	private toolSearchTool(): AgentTool<any> {
+		return makeToolSearchTool({
+			all: (): ExposedTool[] => this.allToolDefs() as ExposedTool[],
+			active: () => this.agent.state.tools.map((t) => t.name),
+			load: (names) => {
+				for (const n of names) this.loadedByToolSearch.add(n);
+				this.persist();
+				this.session.appendCustom(TOOL_SEARCH_ENTRY, { loaded: names });
+				this.refreshTools();
+			},
+		});
+	}
+
+	/**
+	 * pi's prompt sections for tools that are not declared: `mcp_servers` (servers whose tools are
+	 * reached through codemode or tool_search, one line each) and `codemode` (what scripts can call,
+	 * declarations up to settings codemode.inlineBudget tokens). When they differ from the
+	 * conversation's current ones, a system message patches just those sections, so earlier
+	 * messages stay cached (as pi appends them).
+	 */
+	private async syncToolSections(): Promise<void> {
+		const env = this.o.env ?? process.env;
+		const all = this.allToolDefs() as ExposedTool[];
+		const active = new Set(this.agent.state.tools.map((t) => t.name));
+		const want: Record<string, string | null> = { mcp_servers: null, codemode: null };
+		// mcp_servers: every enabled server with codemode or deferred tools.
+		if (this.mcp) {
+			const lines: string[] = [];
+			const reaches = new Set<string>();
+			for (const spec of this.mcp.servers().filter((x) => this.mcp!.isEnabled(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+				const ex = new Set([spec.exposure ?? "codemode", ...Object.values(spec.toolExposure ?? {})]);
+				if (!ex.has("codemode") && !ex.has("deferred")) continue;
+				const via = ex.has("codemode") ? "codemode" : TOOL_SEARCH;
+				reaches.add(via);
+				const summary = (spec.description ?? this.mcp.instructions.get(spec.name)?.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, 250);
+				lines.push(`- mcp__${spec.name} (${via})${summary ? `: ${summary}` : ""}`);
+			}
+			if (lines.length) {
+				let intro = "MCP servers whose tools are not declared to you.";
+				if (reaches.has("codemode")) intro += " Call the tools of `codemode` servers from codemode scripts.";
+				if (reaches.has(TOOL_SEARCH)) intro += " Load the tools of `tool_search` servers with `tool_search`.";
+				want.mcp_servers = [intro, ...lines].join("\n").slice(0, 4096);
+			}
+		}
+		// codemode: while it is active, the tools scripts can call that are not declared.
+		if (active.has(CODEMODE_TOOL)) {
+			const listed = all.filter((t) => t.exposure === "codemode" || t.exposure === "deferred");
+			if (listed.length) {
+				const budget = Number((piSettings(env).codemode as { inlineBudget?: unknown } | undefined)?.inlineBudget);
+				const { codemodeSection } = await import("@earendil-works/pi-codemode/discovery");
+				const namespaces = [...new Map(listed.flatMap((t) => (t.namespace ? [[t.namespace.name, t.namespace]] : []))).values()];
+				want.codemode =
+					codemodeSection(
+						{ tools: listed.filter((t) => t.exposure !== "deferred").map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters as object, namespace: t.namespace?.name })), namespaces } as never,
+						Number.isFinite(budget) && budget >= 0 ? budget : 0,
+					) ?? null;
+			}
+		}
+		const cur = (getCurrentSystemMessage(this.agent.state.messages as never) as { sections?: Record<string, string> } | undefined)?.sections ?? {};
+		const patch: Record<string, string | null> = {};
+		for (const [k, v] of Object.entries(want)) if ((cur[k] ?? null) !== v) patch[k] = v;
+		if (!Object.keys(patch).length) return;
+		this.agent.state.messages = [...this.agent.state.messages, { role: "system", content: "", sections: patch, timestamp: Date.now() } as AgentMessage];
+		this.persist();
+	}
+
+	/** pi's cache warming (settings cacheWarming; Anthropic models and models.json promptCache). */
+	readonly cacheWarmer = new CacheWarmer({
+		mode: () => cacheWarmingMode(piSettings(this.o.env ?? process.env), this.o.env ?? process.env),
+		promptTokens: () => {
+			for (const e of [...this.session.branch()].reverse()) {
+				const u = e.type === "message" ? (e as unknown as { message: { role: string; usage?: { input: number; cacheRead: number; cacheWrite: number } } }).message : undefined;
+				if (u?.role === "assistant" && u.usage) return u.usage.input + u.usage.cacheRead + u.usage.cacheWrite;
+			}
+			return 0;
+		},
+		warm: async (r, signal) => {
+			const msg = (await this.models.streamSimple(r.model as never, r.context as never, getCacheWarmingRequestOptions(r.options as never, signal) as never).result()) as { stopReason?: string; provider?: string; model?: string; responseModel?: string; usage?: { cost?: { total?: number } } };
+			if (msg.stopReason === "error" || msg.stopReason === "aborted") return undefined;
+			this.persist();
+			this.session.appendUsage({ kind: "cache_warm", provider: msg.provider, model: msg.responseModel ?? msg.model, usage: msg.usage });
+			return msg as never;
+		},
+		decide: async (ev) => {
+			if (!this.plugins?.hasHandlers("cache_warming_decision")) return ev.action;
+			let action = ev.action;
+			for (const r of await this.plugins.emit("cache_warming_decision", ev)) {
+				const a = (r as { action?: string } | undefined)?.action;
+				if (a === "warm" || a === "stop") action = a;
+			}
+			return action;
+		},
+		onWarmed: ({ costTotal }) => {
+			if (noticesOf(piSettings(this.o.env ?? process.env)).cacheWarming) this.o.onNotice?.(cacheWarmedNotice(costTotal));
+		},
+	});
+
+	/** Notices about a finished response (settings notices.*), as one-line notes. */
+	private turnNotices(m: { role: "assistant"; stopReason?: string; provider?: string; model?: string }): void {
+		if (m.stopReason === "error" || m.stopReason === "aborted") return;
+		const n = noticesOf(piSettings(this.o.env ?? process.env));
+		if (!n.cacheMisses && !n.reasoningDrops) return;
+		const branch = this.session.branch();
+		if (n.cacheMisses) {
+			const read = (this.agent.state.model as { cost?: { cacheRead?: number } }).cost?.cacheRead ?? 0;
+			const miss = detectCacheMiss(branch, m as never, read / 1_000_000);
+			const text = miss && cacheMissNotice(miss);
+			if (text) this.o.onNotice?.(text);
+		}
+		if (n.reasoningDrops) {
+			const prev = [...branch].reverse().find((e) => e.type === "message" && (e as unknown as { message: { role: string } }).message.role === "assistant") as { message?: unknown } | undefined;
+			const text = reasoningDropNotice(m as never, prev?.message as never);
+			if (text) this.o.onNotice?.(text);
+		}
+	}
+
+	/** Anthropic subscription (sk-ant-oat…) in use: warn once per runtime (warnings.anthropicExtraUsage). */
+	private anthropicWarned = false;
+	private async warnAnthropicSubscription(): Promise<void> {
+		if (this.anthropicWarned || this.providerId !== "anthropic") return;
+		const w = (piSettings(this.o.env ?? process.env).warnings ?? {}) as { anthropicExtraUsage?: boolean };
+		if (w.anthropicExtraUsage === false) return;
+		try {
+			const cred = (readAuth(this.o.env ?? process.env) as Record<string, { type?: string; key?: string; access?: string }>).anthropic;
+			const key = cred?.type === "oauth" ? "sk-ant-oat" : cred?.key ?? (this.o.env ?? process.env).ANTHROPIC_API_KEY;
+			if (cred?.type !== "oauth" && !isAnthropicSubscriptionKey(key)) return;
+		} catch {
+			return;
+		}
+		this.anthropicWarned = true;
+		this.o.onNotice?.(ANTHROPIC_SUBSCRIPTION_WARNING);
+	}
+
+	/** mcp.json "autoEnableCodemode" (default true): a server with codemode tools turns codemode on. */
+	private autoCodemode = true;
 
 	/** codemode tool; scripts call the active tools (and MCP tools, active or not). */
 	private codemodeTool() {
@@ -746,15 +921,28 @@ export class Runtime {
 	}
 
 	/** --tools / --exclude-tools applied to a tool list. */
-	private pickTools<T extends { name: string }>(tools: T[]): T[] {
+	/** Tools tool_search loaded on this branch (pi: they stay declared). */
+	private loadedByToolSearch = new Set<string>();
+
+	private pickTools<T extends { name: string }>(all: T[]): T[] {
 		const env = this.o.env ?? process.env;
 		const builtin = new Set(["read", "bash", "edit", "write"]);
+		// pi's exposure: codemode/deferred tools (MCP by default) are not declared; codemode scripts
+		// call them, tool_search loads them. hidden ones never reach this list.
+		const exp = (t: T) => (t as { exposure?: string }).exposure;
+		const indirect = all.filter((t) => exp(t) === "codemode" || exp(t) === "deferred");
+		const tools = all.filter((t) => !indirect.includes(t) || this.loadedByToolSearch.has(t.name) || this.o.tools?.split(",").some((n) => n.trim() === t.name));
+		// pi: a connected server with codemode tools turns codemode on, one with deferred tools turns
+		// tool_search on (mcp.json "autoEnableCodemode": false prevents the codemode part).
+		const auto = new Set<string>();
+		if (indirect.some((t) => exp(t) === "codemode") && this.autoCodemode) auto.add(CODEMODE_TOOL);
+		if (indirect.some((t) => exp(t) === "deferred")) auto.add(TOOL_SEARCH);
 		let pool = tools;
 		// --no-tools: nothing but what --tools names; --no-builtin-tools: drop read/bash/edit/write.
 		// codemode and pi's read-only search tools (ls, find, grep) are off unless named
 		// (--tools +codemode / --tools read,grep,find,ls, defaultTools ["+grep"]); so is powershell (Windows).
-		const optIn = new Set([CODEMODE_TOOL, "ls", "find", "grep", "powershell"]);
-		pool = pool.filter((t) => !optIn.has(t.name));
+		const optIn = new Set([CODEMODE_TOOL, TOOL_SEARCH, "ls", "find", "grep", "powershell"]);
+		pool = pool.filter((t) => !optIn.has(t.name) || auto.has(t.name));
 		if (this.o.noTools) pool = this.o.tools ? tools : [];
 		else if (this.o.noBuiltinTools) pool = pool.filter((t) => !builtin.has(t.name));
 		// defaultTools setting: plain names replace the built-in set, +name/-name adjust it.
@@ -771,6 +959,8 @@ export class Runtime {
 		if (!this.o.tools && !this.o.excludeTools) return pool;
 		// Plain names pick from every tool; +name adds to the default set (pool), -name removes.
 		const keep = new Set(selectTools(tools.map((t) => t.name), this.o.tools, this.o.excludeTools, pool.map((t) => t.name)));
+		// Tools tool_search loaded are the model's own choice for this branch: --tools does not drop them.
+		for (const n of this.loadedByToolSearch) keep.add(n);
 		return tools.filter((t) => keep.has(t.name));
 	}
 
@@ -947,6 +1137,10 @@ export class Runtime {
 		this.agent.state.messages = [...(system ? [system] : []), summaryMsg, ...kept];
 		const after = this.contextTokens();
 		this.o.onCompaction?.({ phase: "done", tokensBefore, tokensAfter: after, messages: toSummarize.length });
+		if (noticesOf(piSettings(this.o.env ?? process.env)).compactionCosts) {
+			const n = summaryCostNotice("compaction", r.usage as never);
+			if (n) this.o.onNotice?.(n);
+		}
 		// session_compact (pi-hindsight resets its per-session state on it).
 		await this.plugins?.emit("session_compact", { compactionEntry: this.session.getEntry(compactionId), fromExtension: !!given, reason: this.compactReason, willRetry: this.compactReason === "overflow" });
 		return true;
@@ -1045,6 +1239,10 @@ export class Runtime {
 		};
 		const r = await this.summarizeRequest(request, "branch", o.signal);
 		this.session.branchWithSummary(targetId, BRANCH_SUMMARY_PREAMBLE + r.text + formatFiles(files), files, r.usage);
+		if (noticesOf(piSettings(this.o.env ?? process.env)).compactionCosts) {
+			const n = summaryCostNotice("branch", r.usage as never);
+			if (n) this.o.onNotice?.(n);
+		}
 		this.moveTo(this.session.leafId);
 		return done("summarized");
 	}
@@ -1290,6 +1488,7 @@ export class Runtime {
 	}
 
 	async shutdown(o: { reason?: string; targetSessionFile?: string } = { reason: "quit" }): Promise<void> {
+		this.cacheWarmer.cancel();
 		this.mcp?.close();
 		await this.plugins?.shutdown(o);
 	}
@@ -1832,6 +2031,8 @@ export class Runtime {
 		this.reporter.status("working", { msg: this.session.settings().name });
 		await this.maybeCompact();
 		const memory = this.hindsight ? await this.hindsight.recall(text) : "";
+		await this.syncToolSections();
+		await this.warnAnthropicSubscription();
 		const input: AgentMessage[] = [];
 		if (memory) {
 			const m = { role: "user", content: memory, timestamp: Date.now() } as AgentMessage;

@@ -75,7 +75,7 @@ import { getKeybindings as getTuiKeybindings, getNativeClipboard, isKeyRelease, 
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { ago, changelog, copyToClipboard, exportSession, hotkeysText, listSessions, sessionLabel, treeRows } from "./commands.ts";
+import { ago, changelog, changelogSince, copyToClipboard, exportSession, hotkeysText, listSessions, sessionLabel, treeRows } from "./commands.ts";
 import { cwdDirName, SessionStore, unlockSession } from "./session.ts";
 import { brewOf, cleanupKegs, currentPackageDir, relaunchArgs, retireOldFormula, selfUpdate } from "./selfupdate.ts";
 import { isAction, keybindingsPath, keysFor, keyText, loadKeybindings } from "./keys.ts";
@@ -188,6 +188,9 @@ export function shortId(id: string): string {
  * exist and the pane fell back to the shell (Windows, 2026-12-28).
  */
 export function installDir(url: string = import.meta.url): string {
+	// PI_PACKAGE_DIR / TA_PACKAGE_DIR (pi): the package folder, for Nix/Guix store paths.
+	const forced = process.env.TA_PACKAGE_DIR || process.env.PI_PACKAGE_DIR;
+	if (forced) return forced.replace(/[\\/]$/, "");
 	return fileURLToPath(new URL("..", url)).replace(/[\\/]$/, "");
 }
 
@@ -1450,8 +1453,15 @@ export async function runTui(
 			void retireOldFormula(brew.prefix).catch(() => {});
 		}, 5000).unref();
 	if (process.env.TA_UPDATED_FROM) {
-		note(green(`updated ${process.env.TA_UPDATED_FROM} → ${version}`));
+		const from = process.env.TA_UPDATED_FROM;
+		note(green(`updated ${from} → ${version}`));
 		delete process.env.TA_UPDATED_FROM;
+		// What changed (pi shows the changelog after an update). collapseChangelog: one line per release.
+		try {
+			const md = readFileSync(join(installDir(), "CHANGELOG.md"), "utf8");
+			const notes = changelogSince(md, from, version, piSettings().collapseChangelog === true);
+			if (notes) transcript.addChild(new Markdown(notes, PAD, 0, mdTheme));
+		} catch {}
 	}
 	rt.reporter.status("idle");
 
@@ -1826,8 +1836,12 @@ export async function runTui(
 				}
 				try {
 					const p = exportSession({ cwd: tmpdir(), id: rt.session.id, name: rt.session.settings().name, sessionPath: rt.session.path, branch: rt.session.branch() });
-					const url = execFileSync("gh", ["gist", "create", p, "-d", `ta session ${rt.session.id.slice(0, 8)}`], { encoding: "utf8", timeout: 30_000 }).trim().split("\n").pop();
+					const url = execFileSync("gh", ["gist", "create", p, "-d", `ta session ${rt.session.id.slice(0, 8)}`], { encoding: "utf8", timeout: 30_000 }).trim().split("\n").pop() ?? "";
 					note(`${gray("shared (secret gist):")} ${url}`);
+					// PI_SHARE_VIEWER_URL / TA_SHARE_VIEWER_URL (pi): a viewer that renders the gist by id.
+					const viewer = process.env.TA_SHARE_VIEWER_URL || process.env.PI_SHARE_VIEWER_URL;
+					const gistId = url.split("/").pop();
+					if (viewer && gistId) note(`${gray("viewer:")} ${viewer.endsWith("/") || viewer.endsWith("=") ? viewer : `${viewer}/`}${gistId}`);
 				} catch (e) {
 					note(red(`share failed (needs gh logged in): ${(e as Error).message.split("\n")[0]}`));
 				}
