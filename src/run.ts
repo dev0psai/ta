@@ -1249,7 +1249,9 @@ export class Runtime {
 
 	/** Switch model for the rest of the session (compatible model_change entry). */
 	setModel(id: string): void {
+		if (!id.trim() || id.endsWith("/")) throw new Error(`no model id in "${id}"`);
 		const { provider: provId, spec } = this.resolveRef(id);
+		if (!spec.id) throw new Error(`no model id in "${id}"`);
 		const models = this.registry(provId, spec);
 		const model = models.getModel(provId, spec.id);
 		if (!model) throw new Error(`model ${refOf(provId, spec.id)} unavailable`);
