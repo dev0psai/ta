@@ -1492,11 +1492,16 @@ export async function runTui(
 		const from = process.env.TA_UPDATED_FROM;
 		note(green(`updated ${from} → ${version}`));
 		delete process.env.TA_UPDATED_FROM;
-		// What changed (pi shows the changelog after an update). collapseChangelog: one line per release.
+		// What changed: one line per release (the full notes: /changelog). collapseChangelog: false
+		// (pi's setting) shows the full notes here instead.
 		try {
 			const md = readFileSync(join(installDir(), "CHANGELOG.md"), "utf8");
-			const notes = changelogSince(md, from, version, piSettings().collapseChangelog === true);
-			if (notes) transcript.addChild(new Markdown(notes, PAD, 0, mdTheme));
+			const full = piSettings().collapseChangelog === false;
+			const notes = changelogSince(md, from, version, !full);
+			if (notes) {
+				transcript.addChild(new Markdown(notes, PAD, 0, mdTheme));
+				if (!full) note(gray("full release notes: /changelog"));
+			}
 		} catch {}
 	}
 	rt.reporter.status("idle");
