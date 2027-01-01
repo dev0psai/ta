@@ -2,6 +2,12 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.35
+
+- **After an update, the tab shows one line per new release** (with `/changelog` for the full
+  notes), instead of every release's full notes. `"collapseChangelog": false` in settings.json
+  brings the full notes back.
+
 ## 0.9.34
 
 - **pi's example extensions: 76 of 77 load and run** (all but `gondolin`, which needs its own npm
