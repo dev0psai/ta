@@ -39,7 +39,7 @@ const BASE_V3 = BASE_V2.replace(
 );
 
 /**
- * v4 (default since 0.8.27): v3 plus verification scope (session mining: ta said "fixed" after
+ * v4 (default 0.8.27 - 0.9.36): v3 plus verification scope (session mining: ta said "fixed" after
  * sandbox tests while the user's running program still had the old code) and a search-scope hint
  * (timeouts from grep -r over huge trees).
  */
@@ -48,7 +48,20 @@ const BASE_V4 = BASE_V3.replace(
 	"- Say \"fixed\" only for what you checked where the user will see it. If a running program (server, daemon, open UI, installed copy) must be restarted, reloaded or redeployed to pick up the change, either do that and check it, or say plainly that the fix is not live yet and what to run.\n- Before finishing, if you noticed a bug in code the task uses or changes (even one no test covers yet), fix it and add a test; mention it instead only if fixing it would change behaviour the user relies on.\n- Keep searches narrow: limit find/grep to the likely directories and add head; avoid scanning large trees (home, session stores, node_modules).\n- Follow the code's existing style, patterns and libraries; check a library is already used before adding it.\n- If the project has lint or typecheck commands, run them after changes too.\n- Never commit, push or tag unless asked.\n- If you did not run or read something, say so.",
 );
 
-export type PromptStyle = "v1" | "v2" | "v3" | "v4";
+/**
+ * v5 (default since 0.9.37; TA_PROMPT=v4 for the previous one): v4 without the two rules that made ta write a new test for every
+ * fix ("cover the change", "fix it and add a test"). In rig4's your-repo tasks that cost 8-13 extra
+ * requests per UI fix (write a test, prove it fails without the fix) where pi and opencode ran the
+ * suite and stopped. It still verifies: run the tests or the program; a test only when asked or when
+ * the project clearly expects one with each fix. rig4, 9 tasks x 2 runs each: 18/18 passed with both,
+ * 107k input tokens per run instead of 149k.
+ */
+const BASE_V5 = BASE_V4.replace(
+	"- After changing code, run the tests or the program once. If they pass and cover the change, stop: no extra ad-hoc check scripts.",
+	"- After changing code, run the tests or the program once; if they pass, stop: no extra ad-hoc check scripts. Add a test only if asked, or if the project adds one with each fix.",
+).replace("fix it and add a test; mention it instead", "fix it; mention it instead");
+
+export type PromptStyle = "v1" | "v2" | "v3" | "v4" | "v5";
 
 /** Per-directory rules files, in order: the first one found in a directory wins. */
 const CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
@@ -126,7 +139,7 @@ export function staleContextFiles(files: Array<{ path: string; text: string }>, 
 export function systemPrompt(cwd: string, files = contextFiles(cwd), skills: Skill[] = [], style: PromptStyle = "v3", model?: string, base?: string): string {
 	const parts = [
 		// pi --system-prompt: replaces the base prompt; context files and skills still follow.
-		base ?? (style === "v1" ? BASE_V1 : style === "v4" ? BASE_V4 : style === "v3" ? BASE_V3 : BASE_V2),
+		base ?? (style === "v1" ? BASE_V1 : style === "v5" ? BASE_V5 : style === "v4" ? BASE_V4 : style === "v3" ? BASE_V3 : BASE_V2),
 		// A model ref without a provider is a LiteLLM router alias ("main"); "anthropic/…" etc. are direct.
 		`${model ? `Model: ${model}${model.includes("/") ? "" : " (LiteLLM router)"}\n` : ""}Working directory: ${cwd}\nDate: ${new Date().toISOString().slice(0, 10)}`,
 	];

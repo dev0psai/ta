@@ -51,7 +51,7 @@ models whose thinking level would not be sent.
 ```
 
 `apiKey` starting with `!` runs the rest as a shell command (a password manager, a file read) the
-first time a key is needed. Model names without a provider prefix (`main`) resolve on the home
+first time a key is needed; `"$NAME"` takes an environment variable. Model names without a provider prefix (`main`) resolve on the home
 provider, `litellm` by default; set `TA_HOME_PROVIDER=bifrost` (or `"homeProvider": "bifrost"` in
 `~/.config/ta/settings.json`) to give the short names to another provider, e.g. when you keep the
 same `main` ladder on both LiteLLM and Bifrost.
@@ -65,7 +65,8 @@ cycling visits.
 
 ## An extension in twenty lines
 
-`~/.config/ta/extensions/hello.ts` (or a package installed with `ta install git:…`):
+`extensions/hello.ts` in the data folder (`~/.pi/agent/extensions/` or
+`~/.config/ta/agent/extensions/`; a package installed with `ta install git:…` works too):
 
 ```ts
 import { Type } from "@sinclair/typebox";
@@ -85,8 +86,28 @@ export default function (pi) {
 }
 ```
 
-Enable it in `~/.config/ta/plugins.json` (`{"plugins": ["hello.ts"]}`), or `/plugins on hello.ts`.
-Extensions written for pi work unchanged; `/reload` picks up edits.
+Enable it with `/plugins on hello.ts` (from the next session), or in `~/.config/ta/plugins.json`
+(`{"plugins": ["hello.ts"]}`; this list replaces the default one). To try a file without enabling
+it: `ta -e ./hello.ts`. Extensions written for pi work unchanged; `/reload` picks up edits.
+
+## An MCP server
+
+`mcp.json` in the data folder:
+
+```json
+{
+  "mcpServers": {
+    "fs": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/project"],
+      "exposure": "deferred"
+    }
+  }
+}
+```
+
+`exposure` decides what each request carries: `codemode` (default) and `deferred` keep the server's
+tools out of the request until they are needed, `direct` declares them all. `/mcp` shows the state.
 
 ## Run ta inside tsm (session manager)
 

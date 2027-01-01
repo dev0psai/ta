@@ -23,9 +23,20 @@ const loadApi = (name: string) => {
 	}
 	return p;
 };
-/** Load every provider API module now (background), while the install is surely on disk. */
-export function preloadApiModules(): Promise<unknown> {
-	return Promise.allSettled(Object.keys(loaders).map(loadApi));
+/**
+ * Load provider API modules in the background, while the install is surely on disk: the one the
+ * current model uses right after start (~40 ms, idle time), the others a little later. Each SDK is
+ * 5-10 MB and ~40 ms of import, so loading all three inside Runtime.create cost every tab ~90 ms of
+ * start and ~14 MB (0.9.33-0.9.36).
+ */
+export function preloadApiModules(first?: string): void {
+	const later = () => {
+		for (const name of Object.keys(loaders)) if (name !== first) void loadApi(name).catch(() => {});
+	};
+	setTimeout(() => {
+		if (first && loaders[first]) void loadApi(first).catch(() => {});
+		setTimeout(later, 30_000).unref?.();
+	}, 200).unref?.();
 }
 import { lazyApi } from "@earendil-works/pi-ai/api/lazy";
 import { type Catalog, expandConfigValue, homeProvider, type ModelSpec, type ProviderSpec, SUPPORTED_APIS } from "./config.ts";

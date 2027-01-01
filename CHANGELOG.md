@@ -2,6 +2,19 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.37
+
+- **Faster start again:** creating a session takes ~8 ms instead of ~100 ms (a regression since
+  0.9.33), and a fresh tab uses ~10 MB less. The provider SDKs still load ahead of time, but in the
+  background: the current model's right after start, the others 30 s later.
+- **New default system prompt (v5):** ta adds a test for a fix only when asked, or when the project
+  adds one with each fix. It still runs the existing tests or the program. In an 18-run comparison
+  both prompts passed everything, and the new one used 28% fewer input tokens. `TA_PROMPT=v4`
+  brings the previous one back.
+- **Docs checked against the code:** the cookbook's extension recipe named a folder ta does not
+  read; the README now lists the environment variables, the missing RPC commands, `/llama`, the
+  opt-in tools and cache warming; the migration notes cover 0.9.22-0.9.37.
+
 ## 0.9.36
 
 - **An extension's tool with a built-in's name replaces the built-in** (pi: "Extensions can
