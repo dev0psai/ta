@@ -2,7 +2,7 @@
 // tab still loads lazily from (0.9.6: "Cannot find module …/pi-ai/dist/api/openai-completions.js").
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveInstanceDirs, registerInstance, unregisterInstance } from "../src/instances.ts";
@@ -20,6 +20,18 @@ test("instances: a live pid is listed, a dead one is dropped and its record remo
 	assert.deepEqual(liveInstanceDirs(env), [dir]);
 	unregisterInstance(env);
 	assert.deepEqual(liveInstanceDirs(env), []);
+});
+
+test("instances: a starting tab drops records of dead tabs and leaves live ones alone", () => {
+	const env = tempEnv();
+	const d = join(env.XDG_CACHE_HOME as string, "ta", "running");
+	mkdirSync(d, { recursive: true });
+	writeFileSync(join(d, "999999999.json"), JSON.stringify({ pid: 999_999_999, version: "0.9.9", dir: "/gone", started: 0 }));
+	// The parent process is alive; its record is half written.
+	writeFileSync(join(d, `${process.ppid}.json`), "");
+	writeFileSync(join(d, "notes.txt"), "not a record");
+	registerInstance({ version: "0.10.1", dir: "/x", env, pid: process.pid });
+	assert.deepEqual(readdirSync(d).sort(), [`${process.pid}.json`, `${process.ppid}.json`, "notes.txt"].sort());
 });
 
 test("cleanupKegs keeps a keg a live tab runs from (opt symlink hides it from ps)", () => {
