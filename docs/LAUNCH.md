@@ -1,6 +1,6 @@
 # Launch post (draft)
 
-Drafts for sharing ta. Not published; edit before posting. Facts here match 0.9.22.
+Drafts for sharing ta. Not published; edit before posting. Facts here match 0.9.37.
 
 ---
 
@@ -21,7 +21,7 @@ What makes it different:
   built-in risk gate for destructive shell commands is opt-in (`TA_CONFIRM=1`).
 - **pi compatible.** Session files (v3 JSONL), `models.json`, and the extension API are pi's;
   extensions, skills, prompts and themes move between the two. `ta install git:…` adds an extension
-  package; `CustomEditor`, `ctx.ui.setHeader/setFooter`, provider hooks are all there.
+  package. All 77 of pi 1.10's example extensions load and run.
 - **Switch model mid-answer.** `Ctrl+P`, `/model`, `/thinking` while a reply streams; the next
   request of the same run uses it.
 - **Tested per provider.** Each provider was run as the only one configured (default model, a
@@ -59,7 +59,8 @@ Source: https://github.com/dev0psai/ta (MIT).
   unchanged); ta adds a loop guard, an opt-in risk gate, self-updating installs, and a leaner
   default prompt. `docs/COMPATIBILITY.md` lists what is public API.
 - **Why not MCP by default?** Tools in the schema cost tokens on every request; ta ships four and
-  lets you add MCP servers or extension tools when you need them.
+  lets you add MCP servers when you need them. Their tools stay out of the request by default: the
+  model searches for them or calls them from scripts.
 - **Local models?** `models.json` + a llama.cpp or LiteLLM endpoint; `ta --list-models` shows what
   is reachable and warns when a model's thinking level never reaches the server.
 - **Windows?** NSIS installer (`ta-X.Y.Z-setup.exe`) and a winget manifest; Node 22+ required.

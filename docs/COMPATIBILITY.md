@@ -73,5 +73,6 @@ analytics, so there is nothing to opt into.
 | slash commands | every command in pi's slash-commands reference |
 | RPC commands | all 33 in pi's rpc-commands reference (`test/rpc.test.ts`) |
 | tools | `read`, `bash`, `edit`, `write`; opt-in `ls`, `find`, `grep`, `codemode`, `tool_search`, `powershell` (Windows) |
+| extension API | all events except `context_with_system`; all 77 of pi 1.10's example extensions load and run (0.9.36) |
 | MCP | servers from `mcp.json` with pi's `exposure` / `toolExposure` / `autoEnableCodemode` (0.9.26) |
 | environment | all of pi's except `PI_RADIUS_GATEWAY` (ta's `/bug` makes a GitHub issue, not a Radius upload) |

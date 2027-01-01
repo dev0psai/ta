@@ -7,7 +7,7 @@ list is conditions rather than dates.
 ## Must be true
 
 - [ ] **No known parity gap** with pi's CLI, slash commands and extension API (today: everything
-      except `context_with_system` and `cache_warming_decision`, which have nothing to fire on).
+      except the `context_with_system` event; all 77 of pi 1.10's example extensions load and run).
 - [ ] **Surface tests green for a full cycle** (`test/surface.test.ts`): package/bin, `--help`
       flags, slash commands, `ctx.ui` methods, session v3 header, env mapping.
 - [x] **Session format frozen**: v3 files written by pi and by 0.8/0.9 releases read identically
@@ -21,7 +21,8 @@ list is conditions rather than dates.
 - [ ] **No open bug that loses data** (sessions, settings, credentials).
 - [ ] **Distribution reachable without us**: Homebrew tap live, winget accepted (PR 520860), and
       ideally homebrew-core (needs repo age + stars).
-- [ ] **Docs match behaviour**: README, COMPATIBILITY, MIGRATION, CHANGELOG for the release.
+- [ ] **Docs match behaviour**: README, COMPATIBILITY, MIGRATION, CHANGELOG for the release
+      (last full pass: 0.9.37; repeat for 1.0).
 
 ## Should be true
 

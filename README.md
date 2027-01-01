@@ -70,7 +70,7 @@ lines up and what ta skips:
 | Slash commands (`/model`, `/thinking`, `/compact`, `/tree`, `/fork`, `/plugins`, …) | — | same set |
 | Session files (v3 JSONL), `models.json`, `settings.json`, `mcp.json`, `auth.json` | shared format | shared format |
 | Extension packages (`install`, `remove`, `list`; extensions, skills, prompts, themes) | `pi install …` | `ta install …` |
-| Extension API (events, tools, commands, shortcuts, `ctx.ui`, custom editors, provider hooks) | — | everything except `context_with_system` and `cache_warming_decision` (nothing to fire on in ta) |
+| Extension API (events, tools, commands, shortcuts, `ctx.ui`, custom editors, provider hooks) | — | everything except the `context_with_system` event |
 | Themes, MCP servers, codemode (QuickJS sandbox), images | yes | yes |
 | Self-update (`update` / `/update`) | `pi update` (package it was installed with) | `ta update` drives Homebrew / npm / the Windows installer itself and reopens the tab |
 | Compaction (`compaction`, `reserveTokens`, `keepRecentTokens` in settings) | same settings | same settings |
@@ -114,9 +114,30 @@ ta -m anthropic/claude-opus-5-5 -t medium -n "auth refactor"
 In the UI: `/model`, `/login`, `/session`, `/name`, `/compact`, `/update`, `/version`,
 `/quit` and more (`/` lists them). Ctrl-C during a run aborts the run; at the prompt it exits.
 
-Environment: `TA_HINDSIGHT=0` disables memory, `TA_PROGRAM_STATUS=1|0`
-forces OSC 7501 status on/off, `TA_PI_DIR` points at another agent directory,
-`TA_API_KEY` overrides the key, `TA_DEBUG=1` logs Hindsight calls.
+Environment variables people set (others are named where they apply):
+
+| variable | effect |
+|---|---|
+| `TA_AGENT_DIR` | data folder (same as `--agent-dir`) |
+| `TA_CONFIG_DIR` | ta's own settings folder (default `~/.config/ta`) |
+| `TA_SESSION_DIR` | where sessions are stored (same as `--session-dir`) |
+| `TA_MODELS` | another `models.json` |
+| `TA_API_KEY` | overrides the home provider's key |
+| `TA_PLUGINS` | extensions to load (comma list; `""` = none) |
+| `TA_SKILLS` | limits which skills are advertised |
+| `TA_PROMPT` | an older system prompt: `v1` … `v4` |
+| `TA_HINDSIGHT=0` | no long-term memory |
+| `TA_MCP=0` | no MCP servers |
+| `TA_MCP_WAIT_MS` | how long the first prompt waits for connecting MCP servers (default 10000) |
+| `TA_RETRIES` | retries of transient provider errors (default 3) |
+| `TA_SUMMARY_TIMEOUT_MS`, `TA_SUMMARY_CHARS` | compaction: time limit per summary request, summary size |
+| `TA_CACHE_WARMING` | `off`, `streaming` or `idle`; wins over the `cacheWarming` setting |
+| `TA_HISTORY_IMAGES` | how many recent turns redraw pictures on resume (default 1, or `all`) |
+| `TA_UPDATE_CHECK=0` | no update check |
+| `TA_SELF_UPDATE_COMMAND` | command `ta update` runs instead (Nix, mise, …) |
+| `TA_TSM_EVENTS=0` | no event channel to tsm (its phone app) |
+| `TA_PROGRAM_STATUS=1\|0` | forces OSC 7501 pane status on or off |
+| `TA_DEBUG=1` | more logging on stderr |
 
 ## Install
 
@@ -182,8 +203,8 @@ name (`-m main`), and its web tools go through that router's search endpoints:
 }
 ```
 
-`apiKey` is a literal, the name of an environment variable, or `!command` whose stdout is the
-key. Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
+`apiKey` is a literal, `$NAME` / `${NAME}` for an environment variable, or `!command` whose stdout
+is the key. Other providers in the same file (`anthropic`, `minimax`, ...) are selectable as
 `provider/model`. `TA_MODELS` points ta at a different file. A file with no `litellm` provider is
 fine: its first provider becomes the home provider (bare names), so a single local server or a
 single cloud provider is a complete setup.
@@ -245,12 +266,12 @@ On a terminal, `ta` opens its full-screen interface; pipes, and `TA_UI=plain`, k
 - **Footer:** model, thinking level, context use, queued messages, and status lines from extensions (for example a quota extension).
 - **Typing while it works:** Enter steers (delivered after the current tool batch); Alt+Enter (or Ctrl+Q) queues a follow-up for after the run.
 - **Keys:** Esc aborts the run and clears the queue. Ctrl+C clears the editor, interrupts a run, and quits when pressed twice. Ctrl+D on an empty editor quits. Shift+Tab cycles the thinking level through the levels the model supports.
-- **Keys (more):** Ctrl+P / Shift+Ctrl+P cycle models (the `/scoped-models` set, else all), Ctrl+L opens the model picker. Ctrl+G edits the prompt in `$VISUAL`/`$EDITOR`. Ctrl+V pastes a clipboard image (sent with the next message). Alt+Up takes queued messages back into the editor. Ctrl+O expands/folds all tool output, Ctrl+T hides the thinking indicator. Esc twice on an empty editor opens `/tree`. `/hotkeys` lists every key.
+- **Keys (more):** Ctrl+P / Shift+Ctrl+P cycle models (the `/scoped-models` set, else all), Ctrl+L opens the model picker. Ctrl+G edits the prompt in `$VISUAL`/`$EDITOR`. Ctrl+V pastes a clipboard image: it is shown at once and goes with the next message, or alone with Enter on an empty editor. Alt+Up takes queued messages back into the editor. Ctrl+O expands/folds all tool output, Ctrl+T hides the thinking indicator. Esc twice on an empty editor opens `/tree`. `/hotkeys` lists every key.
 - **Attachments:** `@path` in a message attaches the file: text is inlined, images are sent as images (`@"name with spaces.png"` works). Words like `@someone` that are not files stay as written.
 - **Pictures in the transcript:** shown up to 40 × 15 cells (aspect kept). Change with `"terminal": { "imageWidthCells": 60, "imageHeightCells": 30 }` in settings, or `"showImages": false` for a text marker.
 - **Startup flags:** `ta [@files...] [messages...]` sends them first; `-c/--continue` reopens this folder's latest session; `-r/--resume` opens the picker; `--fork <id>` copies a session here and continues it; `--no-session` writes nothing; `--tools read,bash` / `--exclude-tools 'web_*'` (plain names replace the set, `+name`/`-name` adjust it); `--append-system-prompt <text|file>`; `--no-mcp`, `--no-extensions`, `--no-skills`, `--no-context-files`; `--list-models [search]`.
-- **All providers:** every provider in `models.json` with an API ta speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, env var name or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and `defaultProvider`/`defaultModel` from settings.json are honoured. `--list-models` shows everything and which providers were skipped.
-- **Machine modes:** `--mode json "task"` prints the session header and every event as JSON lines, then exits. `--mode rpc` reads commands from stdin and writes `{type:"response"}` records and events to stdout, one JSON object per line (LF only): `prompt` (with `streamingBehavior` steer/followUp while busy), `steer`, `follow_up`, `abort`, `clear_queue`, `new_session`, `get_state`, `get_messages`, `get_entries`, `set_model`, `cycle_model`, `get_available_models`, `set_thinking_level`, `cycle_thinking_level`, `set_steering_mode`, `set_follow_up_mode`, `compact`, `get_session_stats`, `get_last_assistant_text`, `set_session_name`, `get_commands`, `export_html`. Closing stdin finishes the running prompt and exits.
+- **All providers:** every provider in `models.json` with an API ta speaks (`openai-completions`, `anthropic-messages`, `google-generative-ai`) is selectable, as `provider/model` (litellm models keep their bare names): `/model` (type to filter), `/scoped-models`, Ctrl+P, `-m minimax/MiniMax-M3`, rpc `set_model`. API keys (`!command`, `$NAME` or literal) are resolved the first time a provider is used. The session records the provider, so resume continues on it, and `defaultProvider`/`defaultModel` from settings.json are honoured. `--list-models` shows everything and which providers were skipped.
+- **Machine modes:** `--mode json "task"` prints the session header and every event as JSON lines, then exits. `--mode rpc` reads commands from stdin and writes `{type:"response"}` records and events to stdout, one JSON object per line (LF only): `prompt` (with `streamingBehavior` steer/followUp while busy), `steer`, `follow_up`, `abort`, `clear_queue`, `new_session`, `get_state`, `get_messages`, `get_entries`, `set_model`, `cycle_model`, `get_available_models`, `set_thinking_level`, `cycle_thinking_level`, `get_available_thinking_levels`, `set_steering_mode`, `set_follow_up_mode`, `compact`, `set_auto_compaction`, `set_auto_retry`, `abort_retry`, `bash`, `abort_bash`, `switch_session`, `fork`, `clone`, `get_fork_messages`, `get_tree`, `get_session_stats`, `get_last_assistant_text`, `set_session_name`, `get_commands`, `export_html`. Closing stdin finishes the running prompt and exits.
 - **Settings (`/settings`):** steering and follow-up mode (one at a time or all), per-model thinking level (`modelThinkingLevels`, also read from the data folder's `settings.json`), progress in the terminal tab (OSC 9;4), branch summary on `/tree`.
 - **Commands**. Type `/` to see them all; Tab completes commands and paths.
 
@@ -273,7 +294,8 @@ On a terminal, `ta` opens its full-screen interface; pipes, and `TA_UI=plain`, k
 | `/share` | upload the HTML as a secret GitHub gist (needs `gh`) |
 | `/bug [text]` | a bug report as a public GitHub issue (needs `gh`), or a saved file without it: your text plus version, platform, model, plugins, the last error and the last messages, all redacted; shows the report and asks before posting. ta suggests `/bug` once when an error looks like a ta bug (5xx, missing module, TypeError, anything unrecognised) |
 | `/reload` | re-read rules files (changed ones are added as a system update), skills, templates, plugins, MCP servers |
-| `/mcp [on\|off\|reconnect <name>]` | MCP servers from `mcp.json`: status, turn off/on (saved for ta only), reconnect |
+| `/mcp [on\|off\|reconnect\|login\|logout <name>]` | MCP servers from `mcp.json`: status and exposure, turn off/on (saved for ta only), reconnect, sign in |
+| `/llama` | llama.cpp router: load or unload models (after `/login llama.cpp`) |
 | `/trust [off]` | load this folder's `.ta/` (or `.pi/`) prompts and `mcp.json` |
 | `/login`, `/logout` | sign in to / out of a provider (stored in the data folder's `auth.json`; `litellm` keeps ta's own key in `~/.config/ta/auth.json`, mode 600) |
 | `/litellm` | models the LiteLLM proxy serves (`/v1/models`) |
@@ -305,7 +327,8 @@ Inside a herdr pane (`HERDR_ENV=1`), ta reports to the herdr socket (the `herdr-
 
 ## Tools, skills, defaults
 
-- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`. Each is added only when its backend exists on the host. `TA_TOOLS=core` keeps just the four core tools.
+- **Tools:** `web_search` / `web_fetch` (LiteLLM search proxy, then a direct fetch); `hindsight_recall` / `_retain` / `_reflect`. Each is added only when its backend exists on the host. `TA_TOOLS=core` keeps just the four core tools. Off unless named (`--tools +grep`, or `"defaultTools": ["+grep"]` in settings): `ls`, `find`, `grep`, `codemode`, `tool_search`, and `powershell` on Windows.
+- **Prompt cache:** for models with a known cache lifetime (Anthropic's, or `promptCache` in `models.json`) ta can re-send a request just before its cache expires, when the estimate says that saves money (`"cacheWarming"`: `idle` by default, `streaming`, `off`). `notices.*` settings show cache misses and costs.
 - **Skills:** the data folder's `skills/`, `~/.agents/skills`, extension packages, and the project's `.ta/skills` (or `.pi/skills`) / `.agents/skills`. They are advertised in the system prompt; `/skill:name args` forces one.
 - **Defaults:** `defaultModel` and `defaultThinkingLevel` from the data folder's `settings.json`.
 - **One writer per session:** `<session>.jsonl.lock`. Resuming a session that another live process holds is refused (`TA_FORCE=1` overrides).
@@ -320,7 +343,8 @@ ta loads extensions written for its extension API unchanged: events (`session_st
 - **Hindsight is an extension:** with `npm:pi-hindsight` on, recall, retain, the `hindsight_*` tools, `/hindsight`, footer status and package skills all come from that package. Recall is stored as a `custom_message`. When it is off, a small built-in fallback is used if `~/.hindsight/config` exists; `TA_HINDSIGHT=0` turns that off too.
 - **Packages:** `ta install npm:<pkg>[@ver]`, `git:<host/path>[@ref]` or a URL, or a local path; `ta remove <source>`; `ta list`. npm and git packages go into `~/.config/ta/packages` and are enabled in plugins.json as `pkg:<name>`; local paths load in place. A package lists its extensions and skills in the `pi` field of its package.json (the manifest name of this extension format), else in `extensions/` and `skills/`.
 - **Voice:** push-to-talk dictation is a separate package, [dev0psai/voice](https://github.com/dev0psai/voice) (ffmpeg + whisper.cpp, local): `ta install git:github.com/dev0psai/voice`.
-- **Not in ta:** two pi events that have nothing to fire on in ta: `context_with_system` (ta keeps the system prompt separate from the messages; `context` edits the conversation) and `cache_warming_decision` (ta does not warm prompt caches). Everything else in pi 1.10's extension API is there, including `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `setHiddenThinkingLabel`, `get/setToolsExpanded`, `pasteToEditor`, `getAllThemes`, `getTheme`, `setTheme` (colours change at once; ta's own layout stays until a restart), `addAutocompleteProvider`, `setHeader`, `setFooter`, `setEditorComponent` (with `CustomEditor` importable from `@earendil-works/pi-coding-agent`; `onAction` overrides ta's keys), `before_provider_headers`, `provider_stream_event` and `ctx.hasPendingMessages()`.
+- **Not in ta:** one pi event, `context_with_system` (ta keeps the system prompt separate from the messages; `context` edits the conversation). Everything else in pi 1.10's extension API is there, including `setTitle`, `setWorkingMessage`, `setWorkingIndicator`, `setHiddenThinkingLabel`, `get/setToolsExpanded`, `pasteToEditor`, `getAllThemes`, `getTheme`, `setTheme` (colours change at once; ta's own layout stays until a restart), `addAutocompleteProvider`, `setHeader`, `setFooter`, `setEditorComponent` (with `CustomEditor` importable from `@earendil-works/pi-coding-agent`; `onAction` overrides ta's keys), `before_provider_headers`, `provider_stream_event` and `ctx.hasPendingMessages()`.
+- **Replacing a built-in:** a tool registered as `bash`, `read`, `edit`, … is used instead of ta's own, so a sandbox or SSH extension can run them elsewhere.
 - An extension that needs API ta lacks fails to load. It is skipped and shown as "failed to load" in `/plugins`.
 
 ## Colours

@@ -58,6 +58,15 @@ the rest of this page is for scripts and setups that still use the old names.
 - **0.9.5:** `/model`, `/thinking`, `/scoped-models` work while a response streams; a thinking-level
   switch reaches the next request of the same run, as a model switch does.
 
+- **0.9.22:** a `models.json` provider starts on its `main` alias, else the first model listed.
+- **0.9.26:** MCP tools are no longer declared in every request by default (pi's `codemode` exposure).
+  `"exposure": "direct"` on a server in `mcp.json` brings that back.
+- **0.9.35:** after an update a tab shows one line per release; `/changelog` has the full notes
+  (`"collapseChangelog": false` shows them at once).
+- **0.9.36:** an extension's tool named like a built-in (`bash`, `read`, …) replaces the built-in.
+- **0.9.37:** ta adds a test for a fix only when asked or when the project does so with each fix
+  (`TA_PROMPT=v4` for the previous prompt).
+
 ## Unchanged
 
 - Session files (v3 JSONL), `models.json`, `settings.json`, `mcp.json`, `plugins.json`, the

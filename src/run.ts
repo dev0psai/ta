@@ -387,7 +387,7 @@ export class Runtime {
 		}
 		// Provider API code is loaded now, in the background, while this install is surely on disk
 		// (a Homebrew cleanup can delete it under a running tab; see model.ts).
-		void preloadApiModules();
+		preloadApiModules((model as { api?: string }).api);
 		this.agent = new Agent({
 			initialState: {
 				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
@@ -1288,7 +1288,7 @@ export class Runtime {
 	/** The system prompt for the current model and skills (built at start, and again after onboarding). */
 	private buildSystemPrompt(env: NodeJS.ProcessEnv): string {
 		const rules = contextFiles(this.o.cwd, agentDir(env), env);
-		const style = env.TA_PROMPT === "v1" || env.TA_PROMPT === "v2" || env.TA_PROMPT === "v3" ? env.TA_PROMPT : "v4";
+		const style = env.TA_PROMPT === "v1" || env.TA_PROMPT === "v2" || env.TA_PROMPT === "v3" || env.TA_PROMPT === "v4" ? env.TA_PROMPT : "v5";
 		// A tab waiting for its first model (onboarding) names no model in the prompt.
 		const model = this.unconfigured ? undefined : this.modelId;
 		const base = systemPrompt(this.o.cwd, rules, this.skills, style, model, this.o.systemPrompt ? readMaybeFile(this.o.systemPrompt, this.o.cwd) : systemMdBase(this.o.cwd, agentDir(env), isTrusted(this.o.cwd, env)));

@@ -1,6 +1,6 @@
 # Performance notes
 
-Measured on this MacBook (arm64, Node 26.15.1 from Homebrew), 2026-12-30, ta 0.9.7.
+Measured on a MacBook (arm64, Node 26.15.1 from Homebrew), 2027-01-01, ta 0.9.37.
 
 ## What a tab costs
 
@@ -9,13 +9,28 @@ after 2.5 s, then `gc()`:
 
 | session | RSS | `Runtime.create` |
 |---|---|---|
-| ta alone, no plugins | 35 MB | 8 ms |
-| ta + 5 plugins (voice, hindsight, quota, refusal-fallback, models-refresh) | 61 MB | ~90 ms (first create, plugins load once) |
+| ta alone, no plugins | 40 MB (49 MB after 30 s) | 8 ms |
+| ta + the author's plugins | 65 MB (70 MB after 30 s) | ~85 ms (plugins load once) |
+
+The second number is after the background load of the provider SDKs (see below). Node 24 needs
+about 45-60 MB more for the same tab.
+
+The same measurement across releases (no plugins / with plugins):
+
+| release | RSS | `Runtime.create` |
+|---|---|---|
+| 0.9.7 | 35 / 60 MB | 6 / ~80 ms |
+| 0.9.36 | 50 / 74 MB | ~104 / ~200 ms |
+| 0.9.37 | 40 / 65 MB | 8 / ~85 ms |
 
 `ta --version` (process start + module import): ~0.20 s. Importing `dist/run.js` is ~100 ms of that.
 
 A real tab grows with the conversation it holds (transcript lines, tool output, images): running
-tabs on a busy machine measured 32 tabs at an average 150 MB, max 312 MB, total 4.8 GB.
+tabs on a busy machine measured 31 tabs at an average 128 MB, max 358 MB, total 3.9 GB.
+
+One headless call (`-p "Reply with exactly: ok"`, same model, Node 24, 3 runs each): ta 1.7-2.7 s
+and 157-160 MB peak, pi 1.10 1.8-2.5 s and 175-179 MB peak, each with its own plugins; ta without
+plugins 0.7-0.8 s and 143-148 MB.
 
 ## Where the memory goes
 
@@ -37,6 +52,10 @@ tabs on a busy machine measured 32 tabs at an average 150 MB, max 312 MB, total 
 - 0.9.0: plugin alias hook re-entered itself (~20 MB, ~200 ms per tab with TS plugins).
 - 0.9.7: pi-ai built-in providers loaded lazily (8 ms vs ~100 ms to create a session; 35 MB vs
   41 MB with no plugins).
+
+- 0.9.33-0.9.36 loaded all three provider SDKs while creating the session (so that a deleted
+  Homebrew keg cannot break model calls): ~95 ms and ~15 MB per tab. 0.9.37 loads the current
+  model's SDK 0.2 s after start and the other two after 30 s, in the background.
 
 ## How to measure again
 

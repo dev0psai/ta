@@ -41,7 +41,7 @@ against it.
 
 - Session files are pi's v3 JSONL, `models.json`/`settings.json`/`mcp.json` are pi's formats, and
   the extension API is pi's API: extensions, skills, prompts and themes move between the two.
-- Where pi's API cannot be honoured (two events that need a cache warmer or a message-shaped system
+- Where pi's API cannot be honoured (`context_with_system`, which needs a message-shaped system
   prompt), ta says so in the README rather than faking it.
 
 ## Updates are boring
