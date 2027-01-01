@@ -2,6 +2,17 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.36
+
+- **An extension's tool with a built-in's name replaces the built-in** (pi: "Extensions can
+  override built-in tools by registering a tool with the same name"). ta kept its own and silently
+  dropped the extension's, so sandbox / SSH extensions that route `read`/`bash`/`edit`/`write`
+  elsewhere ran on the host instead.
+- `createGrepTool`, `createFindTool`, `createLsTool`, and `operations` for `ls` and `find`.
+- All 77 of pi's example extensions now load and run; `gondolin` (tools in an Alpine micro-VM)
+  tested end to end on Linux with QEMU: commands ran in the VM and a file it wrote appeared on the
+  host.
+
 ## 0.9.35
 
 - **After an update, the tab shows one line per new release** (with `/changelog` for the full

@@ -149,7 +149,8 @@ const tool = (name: string) => (cwd: string, o: ToolOpts = {}) => {
 	const sh: ShellContext = { ...(o.spawnHook ? { spawnHook: o.spawnHook } : {}), ...(o.commandPrefix ? { prefix: o.commandPrefix } : {}), ...(o.shellPath ? { shell: o.shellPath } : {}) };
 	if (name === "bash" && ops?.exec) sh.bashOps = { exec: ops.exec as never };
 	if (["read", "write", "edit"].includes(name) && ops && (ops.readFile || ops.writeFile || ops.mkdir || ops.access)) sh.fileOps = ops;
-	const t = [...makeTools(cwd, sh), ...makeSearchTools(cwd)].find((x) => x.name === name);
+	const searchOps = name === "ls" && ops && "readdir" in (ops as object) ? { ls: ops as never } : name === "find" && ops && "glob" in (ops as object) ? { find: ops as never } : {};
+	const t = [...makeTools(cwd, sh), ...makeSearchTools(cwd, searchOps)].find((x) => x.name === name);
 	if (!t) throw new Error(`ta has no built-in tool ${name}`);
 	return t;
 };
@@ -168,6 +169,9 @@ export const createReadTool = ready(createReadToolDefinition);
 export const createBashTool = ready(createBashToolDefinition);
 export const createEditTool = ready(createEditToolDefinition);
 export const createWriteTool = ready(createWriteToolDefinition);
+export const createGrepTool = ready(createGrepToolDefinition);
+export const createFindTool = ready(createFindToolDefinition);
+export const createLsTool = ready(createLsToolDefinition);
 
 // pi's other values extensions import (core/tools/index, core/extensions/types).
 export { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, GREP_MAX_LINE_LENGTH, truncateHead, truncateLine, truncateTail } from "./pi-truncate.ts";

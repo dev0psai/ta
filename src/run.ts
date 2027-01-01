@@ -393,7 +393,7 @@ export class Runtime {
 				systemPrompt: hasSystem ? "" : this.buildSystemPrompt(env),
 				model,
 				thinkingLevel: level,
-				tools: this.pickTools(dedupeTools([...makeTools(o.cwd, this.shellContext(env)), ...makeSearchTools(o.cwd), ...this.extraTools(provider, env), ...(o.plugins?.tools ?? []), this.codemodeTool(), this.toolSearchTool()])),
+				tools: this.pickTools(dedupeTools([...withOverrides([...makeTools(o.cwd, this.shellContext(env)), ...makeSearchTools(o.cwd)], o.plugins?.tools ?? []), ...this.extraTools(provider, env), this.codemodeTool(), this.toolSearchTool()])),
 				messages: history,
 			},
 			// Through this.models so /model can swap the registry in place.
@@ -769,7 +769,7 @@ export class Runtime {
 	/** Every tool there is (before --tools / defaultTools / setActiveTools pick). */
 	private allToolDefs(): AgentTool<any>[] {
 		const env = this.o.env ?? process.env;
-		return dedupeTools([...makeTools(this.o.cwd, this.shellContext(env)), ...makeSearchTools(this.o.cwd), ...this.extraTools(this.provider, env), ...(this.plugins?.tools ?? []), ...(this.mcp?.tools() ?? []), this.codemodeTool(), this.toolSearchTool()]);
+		return dedupeTools([...withOverrides([...makeTools(this.o.cwd, this.shellContext(env)), ...makeSearchTools(this.o.cwd)], this.plugins?.tools ?? []), ...this.extraTools(this.provider, env), ...(this.mcp?.tools() ?? []), this.codemodeTool(), this.toolSearchTool()]);
 	}
 
 	/** tool_search: loads codemode/deferred tools for the next call, recorded on the branch. */
@@ -2207,6 +2207,18 @@ export function activityOf(name: string, args: Record<string, unknown>, cwd?: st
 function dedupeTools<T extends { name: string }>(tools: T[]): T[] {
 	const seen = new Set<string>();
 	return tools.filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)));
+}
+
+/**
+ * The built-in tools, with extension tools of the same name replacing them in place (pi:
+ * "Extensions can override built-in tools by registering a tool with the same name"), e.g. a
+ * sandbox or SSH extension that runs read/bash/edit/write elsewhere. Order stays the built-in one.
+ */
+function withOverrides<T extends { name: string }>(builtins: T[], plugin: T[]): T[] {
+	const byName = new Map(plugin.map((t) => [t.name, t]));
+	const out = builtins.map((t) => byName.get(t.name) ?? t);
+	const used = new Set(out.map((t) => t.name));
+	return [...out, ...plugin.filter((t) => !used.has(t.name))];
 }
 
 /** Compact text transcript of one run, for Hindsight retain. */

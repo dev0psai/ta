@@ -153,7 +153,13 @@ function globToRegExp(g: string): RegExp {
 	return new RegExp(`^${full}$`);
 }
 
-export function makeSearchTools(cwd: string): AgentTool<any>[] {
+/** pi's LsOperations / FindOperations: list or find files somewhere else (a VM, an SSH host). */
+export interface SearchOps {
+	ls?: { exists: (p: string) => Promise<boolean> | boolean; stat: (p: string) => Promise<{ isDirectory: () => boolean }> | { isDirectory: () => boolean }; readdir: (p: string) => Promise<string[]> | string[] };
+	find?: { exists: (p: string) => Promise<boolean> | boolean; glob: (pattern: string, cwd: string, o: { ignore: string[]; limit: number }) => Promise<string[]> | string[] };
+}
+
+export function makeSearchTools(cwd: string, ops: SearchOps = {}): AgentTool<any>[] {
 	const abs = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
 
 	const ls: AgentTool<any> = {
@@ -166,6 +172,15 @@ export function makeSearchTools(cwd: string): AgentTool<any>[] {
 		}),
 		execute: async (_id, params) => {
 			const dir = abs(params.path ?? ".");
+			const limit0 = Math.max(1, Math.floor(params.limit ?? LS_LIMIT));
+			if (ops.ls) {
+				if (!(await ops.ls.exists(dir))) return text(`Error: path not found: ${params.path ?? "."}`);
+				const names = [...(await ops.ls.readdir(dir))].sort();
+				const shown: string[] = [];
+				for (const n of names.slice(0, limit0)) shown.push((await ops.ls.stat(join(dir, n))).isDirectory() ? `${n}/` : n);
+				if (!names.length) return text("(empty directory)");
+				return text(shown.join("\n") + (names.length > limit0 ? `\n... (${names.length - limit0} more; limit ${limit0} reached)` : ""));
+			}
 			let entries;
 			try {
 				entries = readdirSync(dir, { withFileTypes: true });
@@ -190,8 +205,13 @@ export function makeSearchTools(cwd: string): AgentTool<any>[] {
 		}),
 		execute: async (_id, params, signal) => {
 			const dir = abs(params.path ?? ".");
-			if (!existsSync(dir)) return text(`Error: path not found: ${params.path ?? "."}`);
 			const limit = Math.max(1, Math.floor(params.limit ?? FIND_LIMIT));
+			if (ops.find) {
+				if (!(await ops.find.exists(dir))) return text(`Error: path not found: ${params.path ?? "."}`);
+				const found = await ops.find.glob(params.pattern, dir, { ignore: ["**/node_modules/**", "**/.git/**"], limit });
+				return text(found.slice(0, limit).join("\n") + (found.length > limit ? "\n... (limit reached; narrow the pattern or path)" : "") || "No files found");
+			}
+			if (!existsSync(dir)) return text(`Error: path not found: ${params.path ?? "."}`);
 			const match = globMatcher(params.pattern);
 			let files: string[] = [];
 			const rg = rgPath();

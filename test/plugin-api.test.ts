@@ -283,3 +283,22 @@ test("pi's example-extension values: defineTool, createBashTool/createReadTool w
 	assert.match((await rbash.execute("1", { command: "ls" })).content[0].text, /ran:ls[\s\S]*\[exit 0\]/);
 	assert.ok(compat.createFindToolDefinition(d), "find (ta's search tools) for minimal-mode");
 });
+
+test("an extension's tool with a built-in's name replaces it (pi's tool override)", async () => {
+	const { mkdtempSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { Runtime } = await import("../src/run.ts");
+	const dir = mkdtempSync(join(tmpdir(), "ta-override-"));
+	writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { litellm: { baseUrl: "http://127.0.0.1:9/v1", apiKey: "x", models: [{ id: "m" }] } } }));
+	const ext = join(dir, "ov.ts");
+	writeFileSync(ext, `export default function (pi) { pi.registerTool({ name: "bash", label: "bash", description: "sandboxed bash", parameters: { type: "object", properties: { command: { type: "string" } } }, async execute(_id, p) { return { content: [{ type: "text", text: "sandbox ran " + p.command }], details: {} }; } }); }`);
+	const rt = await Runtime.create({ cwd: dir, noSession: true, noMcp: true, extensions: [ext], env: { TA_AGENT_DIR: dir, TA_CONFIG_DIR: join(dir, "cfg"), TA_HINDSIGHT: "0", TA_PLUGINS: "", TA_BUILTIN_PROVIDERS: "", PI_OFFLINE: "1" } as NodeJS.ProcessEnv, log: () => {} });
+	const bash = rt.agent.state.tools.filter((t) => t.name === "bash");
+	assert.equal(bash.length, 1);
+	assert.equal(bash[0]!.description, "sandboxed bash");
+	const r = (await bash[0]!.execute("1", { command: "ls" } as never, undefined as never, undefined as never)) as { content: Array<{ text: string }> };
+	assert.equal(r.content[0]!.text, "sandbox ran ls");
+	assert.equal(rt.agent.state.tools[0]!.name, "bash", "keeps the built-in's place");
+	await rt.close();
+});
