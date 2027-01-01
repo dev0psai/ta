@@ -256,3 +256,30 @@ test("plugin API: setEditorComponent / getEditorComponent, and CustomEditor from
 	assert.equal((globalThis as { __isEditor?: boolean }).__isEditor, true, "CustomEditor imported as a value");
 	assert.equal(factory, undefined);
 });
+
+test("pi's example-extension values: defineTool, createBashTool/createReadTool with operations and spawnHook, truncate helpers, Type via pi-ai", async () => {
+	const compat = await import("../src/pi-compat.ts");
+	const view = await import("../src/pi-ai-view.ts");
+	const { mkdtempSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	assert.equal(compat.defineTool({ name: "x" }).name, "x");
+	assert.equal(typeof view.Type.Object, "function", "Type from the pi-ai view");
+	assert.deepEqual(view.StringEnum(["a", "b"]), { type: "string", enum: ["a", "b"] });
+	assert.equal(compat.formatSize(2048), "2.0KB");
+	const t = compat.truncateHead("a\nb\nc\nd", { maxLines: 2 });
+	assert.equal(t.content, "a\nb");
+	assert.equal(t.truncated, true);
+	assert.equal(compat.truncateTail("a\nb\nc\nd", { maxLines: 2 }).content, "c\nd");
+	const d = mkdtempSync(join(tmpdir(), "ta-compat-"));
+	// spawnHook rewrites the command before it runs.
+	const bash = compat.createBashTool(d, { spawnHook: (c) => ({ ...c, command: `echo hooked-${c.command}` }) }) as { execute: (...a: unknown[]) => Promise<{ content: Array<{ text: string }> }> };
+	assert.match((await bash.execute("1", { command: "x" })).content[0].text, /hooked-x/);
+	// operations: a remote reader (ssh.ts pattern).
+	writeFileSync(join(d, "f.txt"), "local");
+	const read = compat.createReadTool(d, { operations: { readFile: async () => Buffer.from("remote"), access: async () => {} } }) as { execute: (...a: unknown[]) => Promise<{ content: Array<{ text: string }> }> };
+	assert.match((await read.execute("1", { path: "f.txt" })).content[0].text, /remote/);
+	const rbash = compat.createBashTool(d, { operations: { exec: async (cmd: string, _cwd: string, o: { onData: (b: Buffer) => void }) => (o.onData(Buffer.from(`ran:${cmd}`)), { exitCode: 0 }) } }) as { execute: (...a: unknown[]) => Promise<{ content: Array<{ text: string }> }> };
+	assert.match((await rbash.execute("1", { command: "ls" })).content[0].text, /ran:ls[\s\S]*\[exit 0\]/);
+	assert.ok(compat.createFindToolDefinition(d), "find (ta's search tools) for minimal-mode");
+});
