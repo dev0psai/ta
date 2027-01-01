@@ -98,6 +98,15 @@ function installAliases(): void {
 		}
 		return "data:text/javascript,export default {};";
 	};
+	const ownRoot = pathToFileURL(join(fileURLToPath(new URL(".", import.meta.url)), "..")).href;
+	const isOurs = (parent?: string) => !!parent && parent.startsWith(ownRoot) && !parent.includes("/examples/");
+	const view = (): string => {
+		for (const f of ["./pi-ai-view.js", "./pi-ai-view.ts"]) {
+			const p = fileURLToPath(new URL(f, import.meta.url));
+			if (existsSync(p)) return pathToFileURL(p).href;
+		}
+		return resolveOurs("@earendil-works/pi-ai/compat") ?? "data:text/javascript,export default {};";
+	};
 	const map: Record<string, string> = {
 		"@mariozechner/pi-tui": "@earendil-works/pi-tui",
 		"@mariozechner/pi-ai": "@earendil-works/pi-ai",
@@ -107,10 +116,14 @@ function installAliases(): void {
 	registerHooks({
 		resolve(specifier, context, next) {
 			if (inside) return next(specifier, context);
-			// Subpaths too ("typebox/value", "@sinclair/typebox/value"): plugins resolve from their own
-			// folder, which has no copy of the package.
+			// Subpaths too ("typebox/value", "@sinclair/typebox/value", "@mariozechner/pi-ai/oauth"):
+			// plugins resolve from their own folder, which has no copy of the package.
 			const sub = /^@sinclair\/typebox(\/.*)?$/.exec(specifier);
-			const target = map[specifier] ?? (sub ? `typebox${sub[1] ?? ""}` : specifier.startsWith("@earendil-works/") || specifier === "typebox" || specifier.startsWith("typebox/") ? specifier : undefined);
+			const old = /^@mariozechner\/(pi-ai|pi-tui|pi-agent-core)(\/.*)?$/.exec(specifier);
+			let target = map[specifier] ?? (sub ? `typebox${sub[1] ?? ""}` : old ? `@earendil-works/${old[1]}${old[2] ?? ""}` : specifier.startsWith("@earendil-works/") || specifier === "typebox" || specifier.startsWith("typebox/") ? specifier : undefined);
+			// A plugin importing "@earendil-works/pi-ai" gets pi's extension view of it (compat entry +
+			// TypeBox's Type + StringEnum), as in pi 1.10. ta's own imports are left alone.
+			if (target === "@earendil-works/pi-ai" && !isOurs(context.parentURL)) return { url: view(), shortCircuit: true };
 			// pi-coding-agent itself: plugins import only types from it (stripped),
 			// but a value import gets an empty module rather than a crash.
 			if (specifier === "@mariozechner/pi-coding-agent" || specifier === "@earendil-works/pi-coding-agent") {
@@ -131,6 +144,14 @@ function installAliases(): void {
  * ~3 MB for all plugins and caches its output on disk. Plain JS is imported natively. A fresh
  * module every call (moduleCache off, ?t= for native), so /reload sees edits.
  */
+/** ta's pi-ai extension view (compiled next to this file, or the .ts source when running from src). */
+function viewFile(): string | undefined {
+	for (const f of ["./pi-ai-view.js", "./pi-ai-view.ts"]) {
+		const p = fileURLToPath(new URL(f, import.meta.url));
+		if (existsSync(p)) return p;
+	}
+	return undefined;
+}
 let jitiInstance: { import: (id: string, o?: { default?: boolean }) => Promise<unknown> } | undefined;
 async function importPlugin(f: string): Promise<Record<string, unknown>> {
 	if (/\.(m|c)?tsx?$/.test(f) && process.env.TA_PLUGIN_LOADER !== "node") {
@@ -145,19 +166,44 @@ async function importPlugin(f: string): Promise<Record<string, unknown>> {
 				return url ? fileURLToPath(url) : undefined;
 			};
 			const alias: Record<string, string> = {};
-			for (const [from, to] of Object.entries({
-				"@mariozechner/pi-tui": "@earendil-works/pi-tui",
-				"@mariozechner/pi-ai": "@earendil-works/pi-ai",
-				"@mariozechner/pi-agent-core": "@earendil-works/pi-agent-core",
-				"@earendil-works/pi-tui": "@earendil-works/pi-tui",
+			// jiti's alias is a prefix rule, tried in order: "pkg" -> "<entry file>" turned "pkg/sub"
+			// into "<entry file>/sub" (pi-ai/compat, typebox/value failed to load). So every exported
+			// subpath gets its own entry, resolved to the real file and listed before the bare name.
+			const pkgs: Record<string, string> = {
 				"@earendil-works/pi-ai": "@earendil-works/pi-ai",
+				"@earendil-works/pi-tui": "@earendil-works/pi-tui",
 				"@earendil-works/pi-agent-core": "@earendil-works/pi-agent-core",
-				"@sinclair/typebox": "typebox",
 				typebox: "typebox",
-			})) {
-				const where = at(to);
-				if (where) alias[from] = where;
+				"@mariozechner/pi-ai": "@earendil-works/pi-ai",
+				"@mariozechner/pi-tui": "@earendil-works/pi-tui",
+				"@mariozechner/pi-agent-core": "@earendil-works/pi-agent-core",
+				"@sinclair/typebox": "typebox",
+			};
+			const subs = (pkg: string): string[] => {
+				try {
+					// package.json is often not exported: walk up from the resolved entry file.
+					let dir = dirname(at(pkg) ?? "");
+					while (dir && dir !== dirname(dir) && !existsSync(join(dir, "package.json"))) dir = dirname(dir);
+					const exp = (parseJson(readFileSync(join(dir, "package.json"), "utf8")) as { exports?: Record<string, unknown> }).exports ?? {};
+					return Object.keys(exp).filter((k) => k.startsWith("./") && !k.includes("*") && k !== "./package.json").map((k) => k.slice(1));
+				} catch {
+					return [];
+				}
+			};
+			const entries: Array<[string, string]> = [];
+			for (const [from, to] of Object.entries(pkgs)) {
+				for (const sub of subs(to)) {
+					const where = at(`${to}${sub}`);
+					if (where) entries.push([`${from}${sub}`, where]);
+				}
+				// pi's extensions see pi-ai through its extension view (compat entry + TypeBox Type).
+				const where = to === "@earendil-works/pi-ai" ? viewFile() : at(to);
+				if (where) entries.push([from, where]);
 			}
+			// Longest first: "pkg/sub" must match before "pkg".
+			entries.sort((a, b) => b[0].length - a[0].length);
+			for (const [k, v] of entries) alias[k] = v;
+
 			// pi-coding-agent: types only, plus CustomEditor for custom editors (ta's pi-compat).
 			alias["@mariozechner/pi-coding-agent"] = alias["@earendil-works/pi-coding-agent"] = (() => {
 				for (const f of ["./pi-compat.js", "./pi-compat.ts"]) {
@@ -771,9 +817,26 @@ export class PiExtensionHost {
 	}
 
 	/** before_agent_start: messages plugins inject for this run. */
-	async beforeAgentStart(prompt: string): Promise<InjectedMessage[]> {
-		const results = await this.emit("before_agent_start", { prompt, messageType: "user", systemPrompt: "" });
-		return results.flatMap((r) => ((r as { message?: InjectedMessage })?.message ? [(r as { message: InjectedMessage }).message] : []));
+	/**
+	 * before_agent_start (pi): handlers see the prompt, the current system prompt and
+	 * systemPromptOptions (tools, guidelines, sections, cwd, context files, skills), may add
+	 * sections or guidelines there, inject a message, or return a systemPrompt that replaces the
+	 * whole prompt. Returns the injected messages and what changed in the prompt.
+	 */
+	async beforeAgentStart(prompt: string, o: { systemPrompt?: string; options?: Record<string, unknown> } = {}): Promise<InjectedMessage[] & { systemPrompt?: string; sections?: Record<string, string>; guidelines?: string[] }> {
+		const options = (o.options ?? {}) as Record<string, unknown> & { sections?: Record<string, string>; promptGuidelines?: string[] };
+		const before = JSON.stringify({ s: options.sections ?? {}, g: options.promptGuidelines ?? [] });
+		const results = await this.emit("before_agent_start", { prompt, messageType: "user", systemPrompt: o.systemPrompt ?? "", systemPromptOptions: options });
+		const out = results.flatMap((r) => ((r as { message?: InjectedMessage })?.message ? [(r as { message: InjectedMessage }).message] : [])) as InjectedMessage[] & { systemPrompt?: string; sections?: Record<string, string>; guidelines?: string[] };
+		for (const r of results) {
+			const sp = (r as { systemPrompt?: unknown } | undefined)?.systemPrompt;
+			if (typeof sp === "string") out.systemPrompt = sp;
+		}
+		if (JSON.stringify({ s: options.sections ?? {}, g: options.promptGuidelines ?? [] }) !== before) {
+			out.sections = options.sections;
+			out.guidelines = options.promptGuidelines;
+		}
+		return out;
 	}
 
 	private promptDepth = 0;

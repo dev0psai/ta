@@ -2113,7 +2113,7 @@ export async function runTui(
 				note(
 					`${bold("MCP servers")} ${gray("(/mcp on|off|reconnect|login|logout <name>)")}\n${hub
 						.list()
-						.map((x) => `  ${icon(x.state)} ${x.name} ${gray(`${x.transport} · ${x.state}${x.tools ? ` · ${x.tools} tools` : ""}${hub.isEnabled(x.name) ? "" : " · disabled"}`)}${x.error ? `\n    ${red(truncateToWidth(x.error, 160))}` : ""}`)
+						.map((x) => `  ${icon(x.state)} ${x.name} ${gray(`${x.transport} · ${x.state}${x.tools ? ` · ${x.tools} tools` : ""} · ${hub.spec(x.name)?.exposure ?? "codemode"}${hub.isEnabled(x.name) ? "" : " · disabled"}`)}${x.error ? `\n    ${red(truncateToWidth(x.error, 160))}` : ""}`)
 						.join("\n")}`,
 				);
 				return true;

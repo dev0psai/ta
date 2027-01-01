@@ -634,7 +634,7 @@ export class Runtime {
 				this.refreshTools();
 				o.onMcpChange?.();
 			});
-			if (specs.length) void this.mcp.connectAll();
+			if (specs.length) this.mcpConnecting = this.mcp.connectAll();
 		}
 	}
 
@@ -908,6 +908,8 @@ export class Runtime {
 
 	/** mcp.json "autoEnableCodemode" (default true): a server with codemode tools turns codemode on. */
 	private autoCodemode = true;
+	/** The servers' first connection, awaited (bounded) before the first prompt. */
+	private mcpConnecting?: Promise<void>;
 
 	/** codemode tool; scripts call the active tools (and MCP tools, active or not). */
 	private codemodeTool() {
@@ -965,7 +967,16 @@ export class Runtime {
 		const keep = new Set(selectTools(tools.map((t) => t.name), this.o.tools, this.o.excludeTools, pool.map((t) => t.name)));
 		// Tools tool_search loaded are the model's own choice for this branch: --tools does not drop them.
 		for (const n of this.loadedByToolSearch) keep.add(n);
-		return tools.filter((t) => keep.has(t.name));
+		// pi: "--tools does not remove MCP tools unless one of its entries starts with mcp__". So
+		// the way to reach them (codemode / tool_search, switched on for them above) stays too,
+		// unless --exclude-tools names it or --tools names MCP tools explicitly.
+		const namesMcp = (this.o.tools ?? "").split(",").some((x) => x.trim().replace(/^[+-]/, "").startsWith("mcp__"));
+		const excluded = new Set((this.o.excludeTools ?? "").split(",").map((x) => x.trim()));
+		if (!namesMcp) {
+			for (const n of auto) if (!excluded.has(n)) keep.add(n);
+			for (const t of all) if (t.name.startsWith("mcp__") && (t as { exposure?: string }).exposure === "direct" && !excluded.has(t.name) && !excluded.has("mcp__*")) keep.add(t.name);
+		}
+		return all.filter((t) => keep.has(t.name) && (tools.includes(t) || auto.has(t.name)));
 	}
 
 	/**
@@ -2042,6 +2053,15 @@ export class Runtime {
 		this.reporter.status("working", { msg: this.session.settings().name });
 		await this.maybeCompact();
 		const memory = this.hindsight ? await this.hindsight.recall(text) : "";
+		// MCP servers still connecting at the first prompt (a headless run starts at once): wait
+		// for them, bounded, so their tools (and codemode / tool_search for them) are there for this
+		// request, as pi waits for its servers. A slow server keeps connecting and shows up later.
+		if (this.mcpConnecting) {
+			const wait = this.mcpConnecting;
+			this.mcpConnecting = undefined;
+			await Promise.race([wait, new Promise((r) => setTimeout(r, Number((this.o.env ?? process.env).TA_MCP_WAIT_MS) || 10_000))]);
+			this.refreshTools();
+		}
 		await this.syncToolSections();
 		await this.warnAnthropicSubscription();
 		const input: AgentMessage[] = [];
@@ -2074,7 +2094,33 @@ export class Runtime {
 			this.persist(); // pending system message of a new session goes first
 			this.entryOf.set(userMsg as object, this.session.appendMessage(userMsg));
 			this.written.add(userMsg as object);
-			for (const inj of await this.plugins.beforeAgentStart(text)) {
+			const sys = getCurrentSystemMessage(this.agent.state.messages as never) as { sections?: Record<string, string> } | undefined;
+			const promptOptions = {
+				cwd: this.o.cwd,
+				selectedTools: this.agent.state.tools.map((t) => t.name),
+				toolSnippets: Object.fromEntries(this.agent.state.tools.map((t) => [t.name, t.description.split("\n")[0]])),
+				promptGuidelines: [] as string[],
+				sections: { ...((sys?.sections ?? {}) as Record<string, string>) },
+				contextFiles: contextFiles(this.o.cwd, agentDir(this.o.env ?? process.env), this.o.env ?? process.env).map((f) => ({ path: f.path, content: f.text })),
+				skills: this.skills,
+				model: { id: this.modelId, name: (this.agent.state.model as { name?: string }).name ?? this.modelId, provider: this.providerId },
+			};
+			const injected = await this.plugins.beforeAgentStart(text, { systemPrompt: getCurrentSystemPrompt(this.agent.state.messages as never), options: promptOptions });
+			// What handlers changed in the prompt goes in as a system update of its own sections
+			// (earlier messages stay cached); a returned systemPrompt replaces the whole prompt.
+			const patch: Record<string, string | null> = {};
+			if (injected.systemPrompt !== undefined) patch.extension_system_prompt = injected.systemPrompt;
+			for (const [k, v] of Object.entries(injected.sections ?? {})) if ((sys?.sections ?? {})[k] !== v) patch[k] = v;
+			// A section a handler deleted from the options is removed from the prompt.
+			for (const k of Object.keys(sys?.sections ?? {})) if (injected.sections && !(k in injected.sections) && !["tim_agent_rules", "mcp_servers", "codemode"].includes(k)) patch[k] = null;
+			const lines = injected.guidelines?.length ? injected.guidelines.map((g) => `- ${g}`).join("\n") : undefined;
+			if (lines !== undefined && (sys?.sections ?? {}).extension_guidelines !== lines) patch.extension_guidelines = lines;
+			if (Object.keys(patch).length) {
+				const upd = { role: "system", content: "", sections: patch, timestamp: Date.now() } as AgentMessage;
+				if (injected.systemPrompt !== undefined) (upd as { content: string }).content = injected.systemPrompt;
+				this.agent.state.messages = [...this.agent.state.messages, upd];
+			}
+			for (const inj of injected) {
 				this.session.appendCustomMessage(inj);
 				if (inj.display !== false) this.o.onPluginDisplay?.(inj.customType, inj.details, inj.content);
 				const m = { role: "user", content: inj.content, timestamp: Date.now() } as AgentMessage;

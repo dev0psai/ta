@@ -170,6 +170,17 @@ export interface ShellContext {
 	shell?: string;
 	/** pi shellCommandPrefix: run before every command. */
 	prefix?: string;
+	/** pi's BashToolOptions.spawnHook: adjust command, cwd or env before each command runs. */
+	spawnHook?: (c: { command: string; cwd: string; env: NodeJS.ProcessEnv }) => { command: string; cwd: string; env: NodeJS.ProcessEnv };
+	/** pi's BashOperations: run commands somewhere else (an SSH host, a container). */
+	bashOps?: { exec: (command: string, cwd: string, o: { onData: (d: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ exitCode: number | null }> };
+	/** pi's ReadOperations / WriteOperations / EditOperations: file access somewhere else. */
+	fileOps?: {
+		readFile?: (p: string) => Promise<Buffer>;
+		writeFile?: (p: string, content: string) => Promise<void>;
+		mkdir?: (dir: string) => Promise<void>;
+		access?: (p: string) => Promise<void>;
+	};
 }
 
 const PS_UTF8 = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
@@ -217,10 +228,23 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 				const env = toolEnv(process.env);
 				for (const [k, v] of Object.entries(vars)) if (v === undefined) delete env[k];
 				else env[k] = v;
-				const [shellCmd, shellArgs] = runner(params.command);
+				// pi's spawnHook may rewrite the command, folder or environment.
+				const spawned = sh.spawnHook ? sh.spawnHook({ command: params.command, cwd, env }) : { command: params.command, cwd, env };
+				// pi's BashOperations: somebody else runs it (an SSH host, a container).
+				if (sh.bashOps) {
+					let got = "";
+					const ac = new AbortController();
+					signal?.addEventListener("abort", () => ac.abort(), { once: true });
+					sh.bashOps
+						.exec(spawned.command, spawned.cwd, { onData: (d) => ((got += d.toString()), onUpdate?.(text(got.slice(-4000)) as never)), signal: ac.signal, timeout: params.timeout ?? 120, env: spawned.env })
+						.then(({ exitCode }) => done({ ...text(`${clip(got) || "(no output)"}\n[exit ${exitCode ?? "?"}]`), details: { output: got, exit_code: exitCode }, isError: exitCode !== 0 } as never))
+						.catch((e) => (signal?.aborted ? fail(new DOMException("aborted", "AbortError")) : fail(e)));
+					return;
+				}
+				const [shellCmd, shellArgs] = runner(spawned.command);
 				const child = spawn(shellCmd, shellArgs, {
-					cwd,
-					env,
+					cwd: spawned.cwd,
+					env: spawned.env,
 					detached: process.platform !== "win32",
 					stdio: ["ignore", "pipe", "pipe"],
 				});
@@ -308,7 +332,7 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 			limit: opt(int({ description: "Number of lines" })),
 		}),
 		execute: async (_id, params) => {
-			const buf = await readFile(abs(params.path));
+			const buf = await (sh.fileOps?.readFile ?? ((p: string) => readFile(p)))(abs(params.path));
 			// Images go to the model as an image block (pi does the same); other
 			// binary files are refused instead of dumped as mojibake.
 			const mime = imageMime(buf);
@@ -332,9 +356,9 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 		executionMode: "sequential",
 		execute: async (_id, params) => {
 			const p = abs(params.path);
-			const src = await readFile(p, "utf8");
+			const src = sh.fileOps?.readFile ? (await sh.fileOps.readFile(p)).toString("utf8") : await readFile(p, "utf8");
 			const out = applyEdits(src, editList(params), params.path);
-			await writeFile(p, out);
+			await (sh.fileOps?.writeFile ?? ((f: string, c: string) => writeFile(f, c)))(p, out);
 			const n = editList(params).length;
 			return text(`edited ${params.path}${n > 1 ? ` (${n} changes)` : ""}`);
 		},
@@ -351,8 +375,8 @@ export function makeTools(cwd: string, sh: ShellContext = {}): AgentTool<any>[] 
 		executionMode: "sequential",
 		execute: async (_id, params) => {
 			const p = abs(params.path);
-			await mkdir(dirname(p), { recursive: true });
-			await writeFile(p, params.content);
+			await (sh.fileOps?.mkdir ?? ((d: string) => mkdir(d, { recursive: true }).then(() => undefined)))(dirname(p));
+			await (sh.fileOps?.writeFile ?? ((f: string, c: string) => writeFile(f, c)))(p, params.content);
 			return text(`wrote ${params.path} (${params.content.length} chars)`);
 		},
 	};

@@ -2,6 +2,23 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.9.34
+
+- **pi's example extensions: 76 of 77 load and run** (all but `gondolin`, which needs its own npm
+  package, as in pi). Added what they import from pi: `defineTool`, `createBashTool` /
+  `createReadTool` / `createEditTool` / `createWriteTool` with `operations` (run somewhere else,
+  e.g. over SSH) and `spawnHook`, the `find`/`grep`/`ls` definitions, `truncateHead` /
+  `truncateTail` / `truncateLine` / `formatSize` / `DEFAULT_MAX_*`, and pi's extension view of
+  `@earendil-works/pi-ai` (`Type`, `StringEnum`). Subpath imports (`@earendil-works/pi-ai/compat`,
+  `typebox/value`) resolve in TypeScript extensions.
+- **`before_agent_start` gets `systemPromptOptions`** (tools, sections, guidelines, context files,
+  skills, model) and the current `systemPrompt`; sections or guidelines a handler adds, and a
+  returned `systemPrompt`, reach the model as a prompt update.
+- **MCP with a real server** (the official filesystem server, all exposures): a headless run waits
+  (up to 10 s, `TA_MCP_WAIT_MS`) for servers still connecting before the first request, so
+  codemode / `tool_search` are on for it; `--tools` keeps MCP tools and the way to reach them
+  unless it names `mcp__` tools (as in pi); `/mcp` shows each server's exposure.
+
 ## 0.9.33
 
 - **Running tabs survive a `brew upgrade` that deletes their version.** A plain `brew upgrade ta`

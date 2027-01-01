@@ -6,7 +6,8 @@ import { Editor } from "@earendil-works/pi-tui";
 import { BRANCH_SUMMARY_PREFIX, BRANCH_SUMMARY_SUFFIX, SUMMARY_PREFIX, SUMMARY_SUFFIX } from "./compaction.ts";
 import { agentDir } from "./config.ts";
 import { bashExecutionToText } from "./run.ts";
-import { makeTools } from "./tools.ts";
+import { makeSearchTools } from "./search-tools.ts";
+import { makeTools, type ShellContext } from "./tools.ts";
 
 /**
  * pi's CustomEditor: an Editor that dispatches app keybindings to handlers a plugin registered
@@ -135,8 +136,20 @@ export function getLanguageFromPath(path: string): string | undefined {
 
 // pi's built-in tool definitions: ta's own read/bash/edit/write/grep/find/ls for that folder
 // (pi-cursor-sdk wraps them to replay Cursor's tool calls in the transcript).
-const tool = (name: string) => (cwd: string) => {
-	const t = makeTools(cwd).find((x) => x.name === name);
+type ToolOpts = {
+	operations?: unknown;
+	spawnHook?: ShellContext["spawnHook"];
+	commandPrefix?: string;
+	shellPath?: string;
+};
+const tool = (name: string) => (cwd: string, o: ToolOpts = {}) => {
+	const ops = o.operations as
+		| { exec?: ShellContext["bashOps"] extends { exec: infer E } ? E : never; readFile?: (p: string) => Promise<Buffer>; writeFile?: (p: string, c: string) => Promise<void>; mkdir?: (d: string) => Promise<void>; access?: (p: string) => Promise<void> }
+		| undefined;
+	const sh: ShellContext = { ...(o.spawnHook ? { spawnHook: o.spawnHook } : {}), ...(o.commandPrefix ? { prefix: o.commandPrefix } : {}), ...(o.shellPath ? { shell: o.shellPath } : {}) };
+	if (name === "bash" && ops?.exec) sh.bashOps = { exec: ops.exec as never };
+	if (["read", "write", "edit"].includes(name) && ops && (ops.readFile || ops.writeFile || ops.mkdir || ops.access)) sh.fileOps = ops;
+	const t = [...makeTools(cwd, sh), ...makeSearchTools(cwd)].find((x) => x.name === name);
 	if (!t) throw new Error(`ta has no built-in tool ${name}`);
 	return t;
 };
@@ -147,5 +160,18 @@ export const createWriteToolDefinition = tool("write");
 export const createGrepToolDefinition = tool("grep");
 export const createFindToolDefinition = tool("find");
 export const createLsToolDefinition = tool("ls");
+// pi's ready-made tools (what its examples wrap: ssh.ts, bash-spawn-hook.ts): the same definition,
+// usable straight away. pi's tools carry promptSnippet/promptGuidelines; ta's tools keep their own
+// descriptions, so these copies have none.
+const ready = (def: (cwd: string, o?: ToolOpts) => unknown) => (cwd: string, o?: ToolOpts) => def(cwd, o);
+export const createReadTool = ready(createReadToolDefinition);
+export const createBashTool = ready(createBashToolDefinition);
+export const createEditTool = ready(createEditToolDefinition);
+export const createWriteTool = ready(createWriteToolDefinition);
+
+// pi's other values extensions import (core/tools/index, core/extensions/types).
+export { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, formatSize, GREP_MAX_LINE_LENGTH, truncateHead, truncateLine, truncateTail } from "./pi-truncate.ts";
+/** pi's defineTool: identity, a typed helper for declaring a tool. */
+export const defineTool = <T>(t: T): T => t;
 
 export default {};
