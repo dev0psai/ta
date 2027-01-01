@@ -1,6 +1,6 @@
 # Launch post (draft)
 
-Drafts for sharing ta. Not published; edit before posting. Facts here match 0.9.37.
+Drafts for sharing ta. Not published; edit before posting. Facts here match 0.10.0.
 
 ---
 
@@ -64,5 +64,5 @@ Source: https://github.com/dev0psai/ta (MIT).
 - **Local models?** `models.json` + a llama.cpp or LiteLLM endpoint; `ta --list-models` shows what
   is reachable and warns when a model's thinking level never reaches the server.
 - **Windows?** NSIS installer (`ta-X.Y.Z-setup.exe`) and a winget manifest; Node 22+ required.
-- **Is it stable?** 0.9.x; the public surface is pinned by tests and 1.0 will be a stability
+- **Is it stable?** 0.10.x takes fixes only; the public surface is pinned by tests and 1.0 will be a stability
   promise (`docs/ROADMAP-1.0.md`).

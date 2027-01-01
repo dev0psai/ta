@@ -3,6 +3,10 @@
 ta is pre-1.0. This page says what the project tries not to break, and how a change to it is
 announced.
 
+**0.10.x is the stability series** (since 2027-01-01): fixes only. No new features, no changed
+defaults, nothing removed from the surface below. A fix that has to change behaviour someone may
+rely on says so at the top of its CHANGELOG entry. New features wait for 0.11.
+
 ## Treated as public API
 
 A change here is a breaking change: it is avoided, or it comes with an old name/path kept working
