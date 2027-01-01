@@ -13,7 +13,6 @@ InstallerSwitches:
 AppsAndFeaturesEntries:
 - DisplayName: ta (tim-agent)
   Publisher: DevOpsAI
-  DisplayVersion: 0.10.0
 InstallationMetadata:
   DefaultInstallLocation: '%LOCALAPPDATA%\Programs\ta'
 Dependencies:

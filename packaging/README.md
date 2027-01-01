@@ -63,7 +63,7 @@ layout as tsm's `DevOpsAI.tsm`: version, defaultLocale and installer files, sche
 installer URL is the GitHub Release asset in the public tap, so winget can download it while the
 source repo stays private.
 
-A new version: set `PackageVersion`, `DisplayVersion`, `InstallerUrl` and `InstallerSha256`
+A new version: set `PackageVersion`, `InstallerUrl` and `InstallerSha256`
 (from `ta-X.Y.Z-setup.exe.sha256` in the tap's release), `winget validate --manifest
 packaging\winget`, then a PR to microsoft/winget-pkgs under `manifests/d/DevOpsAI/ta/X.Y.Z/`
 titled "New package: DevOpsAI.ta version X.Y.Z" (or `wingetcreate` / `komac`).

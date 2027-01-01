@@ -22,7 +22,6 @@ for (const f of ["DevOpsAI.ta.yaml", "DevOpsAI.ta.locale.en-US.yaml", "DevOpsAI.
 	const p = join(dir, f);
 	const s = readFileSync(p, "utf8")
 		.replace(/^(\s*PackageVersion:) .*$/m, `$1 ${v}`)
-		.replace(/^(\s*DisplayVersion:) .*$/m, `$1 ${v}`)
 		.replace(/^(\s*InstallerUrl:) .*$/m, `$1 ${url}`)
 		.replace(/^(\s*InstallerSha256:) .*$/m, `$1 ${sha}`);
 	writeFileSync(p, s);
