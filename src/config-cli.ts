@@ -7,7 +7,7 @@ const norm = (s: string) => s.replace(/@[^@/]+$/, "");
 
 export async function configCommand(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
 	const [verb, ...names] = argv;
-	const specs = pluginSpecs(env);
+	const specs = pluginSpecs(env, !!verb && verb !== "list");
 	const all = [...new Set([...availablePlugins(agentDir(env)), ...specs.map(norm)])].sort();
 	if ((verb === "on" || verb === "off" || verb === "enable" || verb === "disable") && names.length) {
 		const on = verb === "on" || verb === "enable";

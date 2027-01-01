@@ -25,7 +25,7 @@
 // package dir (npm/node_modules). No file = DEFAULT_PLUGINS.
 // TA_PLUGINS (comma list, "" = none) overrides the file.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { packageExtensions, packageRoot, packageSkillDirs } from "./packages.ts";
 import { createRequire, registerHooks } from "node:module";
 import { homedir } from "node:os";
@@ -36,7 +36,7 @@ import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { getTheme, listThemes, themeByName, Theme } from "./theme.ts";
 import { configDir } from "./user-settings.ts";
-import { parseJson } from "./jsonfile.ts";
+import { parseJson, readJsonObject, writeJsonFile } from "./jsonfile.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
 
@@ -895,15 +895,20 @@ export function pluginConfigPath(env: NodeJS.ProcessEnv = process.env): string {
 	return env.TA_PLUGINS_FILE || join(configDir(env), "plugins.json");
 }
 
-/** Plugin specs from TA_PLUGINS, else plugins.json, else defaults. */
-export function pluginSpecs(env: NodeJS.ProcessEnv = process.env): string[] {
+/**
+ * Plugin specs from TA_PLUGINS, else plugins.json, else defaults. `forUpdate`: the list is about to
+ * be changed and saved, so a file that cannot be read throws instead of reading as the defaults.
+ */
+export function pluginSpecs(env: NodeJS.ProcessEnv = process.env, forUpdate = false): string[] {
 	if (env.TA_PLUGINS !== undefined) return env.TA_PLUGINS.split(",").map((s) => s.trim()).filter(Boolean);
 	const p = pluginConfigPath(env);
 	if (existsSync(p)) {
 		try {
-			const d = parseJson(readFileSync(p, "utf8")) as { plugins?: string[] };
+			const d = forUpdate ? readJsonObject<{ plugins?: string[] }>(p) : (parseJson(readFileSync(p, "utf8")) as { plugins?: string[] });
 			if (Array.isArray(d.plugins)) return d.plugins;
-		} catch {}
+		} catch (e) {
+			if (forUpdate) throw e;
+		}
 	}
 	return DEFAULT_PLUGINS;
 }
@@ -937,13 +942,7 @@ export function resolvePlugin(spec: string, agentDir: string): string[] {
 /** Write the enabled list to plugins.json (keeps other keys). */
 export function savePluginSpecs(specs: string[], env: NodeJS.ProcessEnv = process.env): string {
 	const p = pluginConfigPath(env);
-	let d: Record<string, unknown> = {};
-	try {
-		d = parseJson(readFileSync(p, "utf8"));
-	} catch {}
-	d.plugins = specs;
-	mkdirSync(dirname(p), { recursive: true });
-	writeFileSync(p, `${JSON.stringify(d, null, 2)}\n`);
+	writeJsonFile(p, { ...readJsonObject<Record<string, unknown>>(p), plugins: specs });
 	return p;
 }
 

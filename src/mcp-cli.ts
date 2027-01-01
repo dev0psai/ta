@@ -1,14 +1,14 @@
 // pi mcp <add|remove|list|login|logout>: edit mcp.json (the one pi reads) and check servers, outside a session.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { agentDir } from "./config.ts";
 import { loadMcpConfig, McpHub } from "./mcp.ts";
 import { login as oauthLogin, logout as oauthLogout } from "./mcp-oauth.ts";
 import { isTrusted, loadUserSettings } from "./user-settings.ts";
 import { projectDir } from "./naming.ts";
-import { parseJson } from "./jsonfile.ts";
+import { readJsonObject, writeJsonFile } from "./jsonfile.ts";
 
 const USAGE = `usage:
   ta mcp add <server> [-l] [--env K=V] [--cwd DIR] [--exposure MODE] [--description TEXT] -- <command> [args...]
@@ -25,12 +25,11 @@ function file(local: boolean, env: NodeJS.ProcessEnv): string {
 
 function readJson(f: string): { mcpServers?: Record<string, Record<string, unknown>>; [k: string]: unknown } {
 	if (!existsSync(f)) return { $schema: "https://pi.dev/schemas/mcp.schema.json", mcpServers: {} };
-	return parseJson(readFileSync(f, "utf8"));
+	return readJsonObject(f);
 }
 
 function writeJson(f: string, j: unknown): void {
-	mkdirSync(dirname(f), { recursive: true });
-	writeFileSync(f, `${JSON.stringify(j, null, 2)}\n`);
+	writeJsonFile(f, j);
 }
 
 export async function mcpCommand(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {

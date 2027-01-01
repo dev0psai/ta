@@ -10,7 +10,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { piSettings } from "./config.ts";
 import { pluginSpecs, savePluginSpecs } from "./pi-ext.ts";
 import { configDir } from "./user-settings.ts";
-import { parseJson } from "./jsonfile.ts";
+import { parseJson, writeJsonFile } from "./jsonfile.ts";
 
 export function packagesDir(env: NodeJS.ProcessEnv = process.env): string {
 	return join(configDir(env), "packages");
@@ -67,7 +67,7 @@ export function install(source: string, env: NodeJS.ProcessEnv = process.env, np
 	}
 	const spec = specFor(source, env);
 	// Same package from the data folder's npm dir ("npm:<name>") is replaced, so it loads once.
-	const specs = pluginSpecs(env).filter((s) => s !== spec && !(source.startsWith("npm:") && s.replace(/(.)@[^@/]+$/, "$1") === `npm:${packageName(source)}`));
+	const specs = pluginSpecs(env, true).filter((s) => s !== spec && !(source.startsWith("npm:") && s.replace(/(.)@[^@/]+$/, "$1") === `npm:${packageName(source)}`));
 	savePluginSpecs([...specs, spec], env);
 	recordSource(source, env);
 	return spec;
@@ -78,15 +78,15 @@ export function remove(source: string, env: NodeJS.ProcessEnv = process.env, npm
 	const spec = specFor(source, env);
 	if (source.startsWith("npm:") && existsSync(join(dir, "package.json"))) sh(npm, ["uninstall", "--no-audit", "--no-fund", packageName(source)], dir);
 	else if (/^(git:|https?:\/\/)/.test(source)) rmSync(join(dir, "git", packageName(source)), { recursive: true, force: true });
-	savePluginSpecs(pluginSpecs(env).filter((s) => s !== spec), env);
+	savePluginSpecs(pluginSpecs(env, true).filter((s) => s !== spec), env);
 	const all = listSources(env).filter((s) => s !== source);
-	writeFileSync(join(dir, "sources.json"), `${JSON.stringify(all, null, 2)}\n`);
+	writeJsonFile(join(dir, "sources.json"), all);
 	return spec;
 }
 
 function recordSource(source: string, env: NodeJS.ProcessEnv): void {
 	const all = listSources(env).filter((s) => packageName(s) !== packageName(source));
-	writeFileSync(join(packagesDir(env), "sources.json"), `${JSON.stringify([...all, source], null, 2)}\n`);
+	writeJsonFile(join(packagesDir(env), "sources.json"), [...all, source]);
 }
 
 export function listSources(env: NodeJS.ProcessEnv = process.env): string[] {
