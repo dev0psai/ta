@@ -525,7 +525,7 @@ async function main(argv: string[]): Promise<number> {
 				return 0;
 			}
 			if (verb === "login" && id && argv.includes("--key-stdin")) {
-				// Scripts and secret managers: `pi-secret google | ta auth login google --key-stdin`.
+				// Scripts and secret managers: `ta-secret google | ta auth login google --key-stdin`.
 				// The key is read from stdin (never an argument, so it is not in ps or shell history).
 				const chunks: Buffer[] = [];
 				for await (const c of process.stdin) chunks.push(c as Buffer);
