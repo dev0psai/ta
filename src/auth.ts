@@ -3,11 +3,12 @@
 // with pi and locked the way pi locks it (proper-lockfile on the resolved path), so
 // a refresh-token rotation by one never loses a token the other just wrote.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import lockfile from "proper-lockfile";
 import { agentDir } from "./config.ts";
+import { readJsonObject, writeJsonFile } from "./jsonfile.ts";
 
 const WRITE = { encoding: "utf-8", mode: 0o600 } as const;
 
@@ -59,11 +60,9 @@ export class FileCredentialStore implements CredentialStore {
 			}
 		}
 		try {
-			const { result, next } = await fn(parse(readFileSync(target, "utf8")));
-			if (next) {
-				writeFileSync(target, `${JSON.stringify(next, null, 2)}`, WRITE);
-				chmodSync(target, 0o600);
-			}
+			// Under the lock, but pi writes in place: a broken file throws here instead of becoming {}.
+			const { result, next } = await fn(readJsonObject<Record<string, Credential>>(target, "auth.json"));
+			if (next) writeJsonFile(target, next, 0o600);
 			return result;
 		} finally {
 			await release().catch(() => {});

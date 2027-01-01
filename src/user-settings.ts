@@ -3,11 +3,11 @@
 // LiteLLM key from /login goes to auth.json next to it (mode 600).
 // Environment variables still win over the file.
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataDir, defaultConfigDir } from "./naming.ts";
-import { parseJson } from "./jsonfile.ts";
+import { parseJson, readJsonObject, updateJsonFile, writeJsonFile } from "./jsonfile.ts";
 
 export interface UserSettings {
 	/** Provider whose models are shown and typed without a prefix ("main"); default "litellm". */
@@ -52,18 +52,20 @@ export function loadUserSettings(env: NodeJS.ProcessEnv = process.env): UserSett
 }
 
 export function saveUserSettings(patch: Partial<UserSettings>, env: NodeJS.ProcessEnv = process.env): UserSettings {
-	const next = { ...loadUserSettings(env), ...patch };
-	for (const k of Object.keys(next) as Array<keyof UserSettings>) if (next[k] === undefined) delete next[k];
 	const p = settingsPath(env);
-	mkdirSync(dirname(p), { recursive: true });
-	writeFileSync(p, `${JSON.stringify(next, null, 2)}\n`);
+	// Locked, and throws on a file it cannot read rather than saving only this change over it.
+	const next = updateJsonFile<UserSettings>(p, (cur) => {
+		const n = { ...cur, ...patch };
+		for (const k of Object.keys(n) as Array<keyof UserSettings>) if (n[k] === undefined) delete n[k];
+		return n;
+	});
 	// tsm (and ta versions before the rename) read ~/.config/tim-agent/settings.json: keep it in
 	// step while that folder exists, so a theme picked here still reaches them.
 	if (!env.TA_SETTINGS && !env.TA_CONFIG_DIR) {
 		const legacy = join(homedir(), ".config", "tim-agent", "settings.json");
 		if (legacy !== p && existsSync(dirname(legacy))) {
 			try {
-				writeFileSync(legacy, `${JSON.stringify(next, null, 2)}\n`);
+				writeJsonFile(legacy, next);
 			} catch {}
 		}
 	}
@@ -88,9 +90,8 @@ export function savedApiKey(env: NodeJS.ProcessEnv = process.env): string | unde
 
 export function saveApiKey(key: string, env: NodeJS.ProcessEnv = process.env): string {
 	const p = authPath(env);
-	mkdirSync(dirname(p), { recursive: true });
-	writeFileSync(p, `${JSON.stringify({ litellm: { apiKey: key } }, null, 2)}\n`, { mode: 0o600 });
-	chmodSync(p, 0o600);
+	// Keep anything else in the file; refuse to replace one that does not parse.
+	updateJsonFile<Record<string, unknown>>(p, (cur) => ({ ...cur, litellm: { ...((cur.litellm as object | undefined) ?? {}), apiKey: key } }), 0o600);
 	return p;
 }
 
@@ -144,8 +145,10 @@ export function trustDecided(cwd: string, env: NodeJS.ProcessEnv = process.env):
 }
 
 export function setTrusted(cwd: string, on: boolean, env: NodeJS.ProcessEnv = process.env): void {
-	const cur = new Set(loadUserSettings(env).trustedProjects ?? []);
-	if (on) cur.add(cwd);
-	else cur.delete(cwd);
-	saveUserSettings({ trustedProjects: [...cur].sort() }, env);
+	updateJsonFile<UserSettings>(settingsPath(env), (s) => {
+		const cur = new Set(s.trustedProjects ?? []);
+		if (on) cur.add(cwd);
+		else cur.delete(cwd);
+		return { ...s, trustedProjects: [...cur].sort() };
+	});
 }

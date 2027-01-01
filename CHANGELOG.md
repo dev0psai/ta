@@ -2,6 +2,14 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.10.2
+
+- **Fix: saving no longer wipes a config file ta cannot read.** With a typo in `settings.json`,
+  `plugins.json`, `auth.json` or `mcp-auth.json`, the next save replaced the whole file with just
+  the new value. ta now says what is wrong and leaves the file alone.
+- **Fix: tabs saving at the same moment no longer lose settings.** A save locks the file, as logins
+  in `auth.json` already did, and swaps it in whole, so each tab keeps its change.
+
 ## 0.10.1
 
 - **Fix:** records of ended tabs in the cache folder (`ta/running`) are removed when a tab starts.

@@ -1701,9 +1701,9 @@ export async function runTui(
 			}
 			case "plugins": {
 				const env = process.env;
-				const specs = pluginSpecs(env);
 				const [verb, ...nameParts] = rest.split(/\s+/);
 				const name = nameParts.join(" ").trim();
+				const specs = pluginSpecs(env, (verb === "on" || verb === "off") && !!name);
 				if ((verb === "on" || verb === "off") && name) {
 					const norm = (s: string) => s.replace(/@[^@/]+$/, "");
 					const next = verb === "on" ? [...specs.filter((s) => norm(s) !== norm(name)), name] : specs.filter((s) => norm(s) !== norm(name));
@@ -2753,7 +2753,7 @@ export async function runTui(
 			const action = ps.doubleEscapeAction === "fork" || ps.doubleEscapeAction === "none" ? ps.doubleEscapeAction : "tree";
 			if (action !== "none" && now - lastEsc < 600) {
 				lastEsc = 0;
-				void command(`/${action}`);
+				void command(`/${action}`).catch((e) => showError((e as Error).message));
 			} else lastEsc = now;
 			return { consume: true };
 		}
@@ -2880,7 +2880,7 @@ export async function runTui(
 		// unbound-by-default session actions (bind them in keybindings.json).
 		for (const [action, cmd] of [["app.session.new", "/new"], ["app.session.tree", "/tree"], ["app.session.fork", "/fork"], ["app.session.resume", "/resume"]] as const) {
 			if (!running && isAction(data, action)) {
-				void command(cmd);
+				void command(cmd).catch((e) => showError((e as Error).message));
 				return { consume: true };
 			}
 		}
