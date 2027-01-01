@@ -59,7 +59,7 @@ test("permissions and symlinks survive a save", { skip: process.platform === "wi
 	assert.equal(statSync(join(dir, "key.json")).mode & 0o777, 0o600);
 });
 
-test("tabs saving at the same time never wipe the existing settings", { timeout: 120_000 }, async () => {
+test("tabs saving at the same time: nothing wiped, every tab keeps its change", { timeout: 120_000 }, async () => {
 	const dir = fresh();
 	const base = { theme: "light", defaultModel: "main", trustedProjects: Array.from({ length: 200 }, (_, i) => `/projects/p${i}`) };
 	writeFileSync(join(dir, "settings.json"), JSON.stringify(base));
@@ -69,5 +69,6 @@ test("tabs saving at the same time never wipe the existing settings", { timeout:
 	assert.deepEqual(codes, [0, 0, 0, 0]);
 	const now = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 	for (const [k, v] of Object.entries(base)) assert.deepEqual(now[k], v, k);
-	assert.deepEqual(readdirSync(dir), ["settings.json"]);
+	for (const k of ["k0", "k1", "k2", "k3"]) assert.equal(now[k], 99, `${k}: the tab's last save`);
+	assert.deepEqual(readdirSync(dir), ["settings.json"], "no temp or lock files left");
 });

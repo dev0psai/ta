@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import lockfile from "proper-lockfile";
 
 // Reading JSON files people and other tools write: a UTF-8 BOM is common on Windows (Notepad,
 // PowerShell 5, some editors) and JSON.parse rejects it with "Unexpected token '﻿'". Every
@@ -51,6 +52,38 @@ export function readJsonObject<T = Record<string, unknown>>(path: string, label 
 
 function sleepSync(ms: number): void {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Change a JSON object file under a lock (proper-lockfile's `<file>.lock`, as auth.json uses), so
+ * tabs saving at the same moment each keep their change. Reads strictly (see readJsonObject) and
+ * writes with writeJsonFile. A lock left by a tab that died is taken over after 5 s.
+ */
+export function updateJsonFile<T extends object = Record<string, unknown>>(path: string, change: (cur: T) => T, mode?: number, label = path): T {
+	let target = path;
+	try {
+		target = realpathSync(path);
+	} catch {}
+	mkdirSync(dirname(target), { recursive: true });
+	let release: (() => void) | undefined;
+	const deadline = Date.now() + 8000;
+	for (let delay = 5; !release; delay = Math.min(delay * 2, 200)) {
+		try {
+			release = lockfile.lockSync(target, { realpath: false, stale: 5000 });
+		} catch (e) {
+			if ((e as { code?: string }).code !== "ELOCKED" || Date.now() > deadline) throw new Error(`${label}: could not lock it for saving (${(e as Error).message})`);
+			sleepSync(delay + Math.floor(Math.random() * delay));
+		}
+	}
+	try {
+		const next = change(readJsonObject<T>(target, label));
+		writeJsonFile(target, next, mode);
+		return next;
+	} finally {
+		try {
+			release();
+		} catch {}
+	}
 }
 
 /**

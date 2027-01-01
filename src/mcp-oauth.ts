@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { configDir } from "./user-settings.ts";
-import { parseJson, readJsonObject, writeJsonFile } from "./jsonfile.ts";
+import { parseJson, readJsonObject, updateJsonFile } from "./jsonfile.ts";
 
 export interface OAuthConfig {
 	clientId?: string;
@@ -52,8 +52,14 @@ function loadForUpdate(env: NodeJS.ProcessEnv): Record<string, Stored> {
 	return readJsonObject<Record<string, Stored>>(authFile(env));
 }
 
-function saveAll(all: Record<string, Stored>, env: NodeJS.ProcessEnv): void {
-	writeJsonFile(authFile(env), all, 0o600);
+/** Change one server's entry under the file's lock (undefined removes it). */
+function saveOne(k: string, entry: Stored | undefined, env: NodeJS.ProcessEnv): void {
+	updateJsonFile<Record<string, Stored>>(authFile(env), (all) => {
+		const next = { ...all };
+		if (entry) next[k] = entry;
+		else delete next[k];
+		return next;
+	}, 0o600);
 }
 
 const key = (server: string, url: string) => `${server}|${url}`;
@@ -66,8 +72,7 @@ export function logout(server: string, url: string, env: NodeJS.ProcessEnv = pro
 	const all = loadForUpdate(env);
 	const had = key(server, url) in all;
 	if (!had) return false;
-	delete all[key(server, url)];
-	saveAll(all, env);
+	saveOne(key(server, url), undefined, env);
 	return had;
 }
 
@@ -208,10 +213,7 @@ export async function login(server: string, mcpUrl: string, cfg: OAuthConfig = {
 		const code = back.searchParams.get("code");
 		if (!code) throw new Error("no authorization code in the redirect");
 		const tokens = await tokenRequest(meta.token_endpoint, { grant_type: "authorization_code", code, redirect_uri, code_verifier: verifier, resource }, client);
-		// Read again: another tab may have signed in to a different server in the meantime.
-		const all = loadForUpdate(env);
-		all[key(server, mcpUrl)] = { tokens, client: cfg.clientId ? { ...client, client_secret: undefined } : client, tokenEndpoint: meta.token_endpoint, resource };
-		saveAll(all, env);
+		saveOne(key(server, mcpUrl), { tokens, client: cfg.clientId ? { ...client, client_secret: undefined } : client, tokenEndpoint: meta.token_endpoint, resource }, env);
 	} finally {
 		cb.server.close();
 	}
@@ -234,10 +236,8 @@ export async function accessToken(server: string, mcpUrl: string, cfg: OAuthConf
 		const fresh = await tokenRequest(s.tokenEndpoint, { grant_type: "refresh_token", refresh_token: t.refresh_token, ...(s.resource ? { resource: s.resource } : {}) }, client);
 		const tokens = { ...fresh!, refresh_token: fresh!.refresh_token ?? t.refresh_token };
 		try {
-			// Only this server's entry changes; the rest is re-read so other sign-ins survive.
-			const cur = loadForUpdate(env);
-			cur[key(server, mcpUrl)] = { ...(cur[key(server, mcpUrl)] ?? s), tokens };
-			saveAll(cur, env);
+			// Only this server's entry changes; other sign-ins survive.
+			saveOne(key(server, mcpUrl), { ...(loadForUpdate(env)[key(server, mcpUrl)] ?? s), tokens }, env);
 		} catch {
 			// The file could not be read: use the new token for this session without writing.
 		}

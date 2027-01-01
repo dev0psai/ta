@@ -36,7 +36,7 @@ import { constants as osConstants } from "node:os";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { getTheme, listThemes, themeByName, Theme } from "./theme.ts";
 import { configDir } from "./user-settings.ts";
-import { parseJson, readJsonObject, writeJsonFile } from "./jsonfile.ts";
+import { parseJson, readJsonObject, updateJsonFile } from "./jsonfile.ts";
 
 export const DEFAULT_PLUGINS = ["ai-quota-status.ts", "voice-input.ts"];
 
@@ -942,7 +942,7 @@ export function resolvePlugin(spec: string, agentDir: string): string[] {
 /** Write the enabled list to plugins.json (keeps other keys). */
 export function savePluginSpecs(specs: string[], env: NodeJS.ProcessEnv = process.env): string {
 	const p = pluginConfigPath(env);
-	writeJsonFile(p, { ...readJsonObject<Record<string, unknown>>(p), plugins: specs });
+	updateJsonFile<Record<string, unknown>>(p, (cur) => ({ ...cur, plugins: specs }));
 	return p;
 }
 
