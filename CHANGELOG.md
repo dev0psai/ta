@@ -2,6 +2,11 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.10.0
+
+- **Start of the stability series: 0.10.x takes fixes only.** No new features, changed defaults or
+  removals until 0.11 (the rules are in docs/COMPATIBILITY.md). The code is the same as 0.9.37.
+
 ## 0.9.37
 
 - **Faster start again:** creating a session takes ~8 ms instead of ~100 ms (a regression since

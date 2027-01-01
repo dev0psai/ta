@@ -1,6 +1,6 @@
 # What 1.0 needs
 
-ta is at 0.9.x. 1.0 is a promise that the public surface in
+ta is at 0.10.x, the stability series (fixes only, see COMPATIBILITY.md). 1.0 is a promise that the public surface in
 [COMPATIBILITY.md](COMPATIBILITY.md) will not break. That should be earned, not scheduled, so the
 list is conditions rather than dates.
 
@@ -9,7 +9,8 @@ list is conditions rather than dates.
 - [ ] **No known parity gap** with pi's CLI, slash commands and extension API (today: everything
       except the `context_with_system` event; all 77 of pi 1.10's example extensions load and run).
 - [ ] **Surface tests green for a full cycle** (`test/surface.test.ts`): package/bin, `--help`
-      flags, slash commands, `ctx.ui` methods, session v3 header, env mapping.
+      flags, slash commands, `ctx.ui` methods, session v3 header, env mapping. The cycle is 0.10.x,
+      started 2027-01-01; the test may gain checks but must not be loosened during it.
 - [x] **Session format frozen**: v3 files written by pi and by 0.8/0.9 releases read identically
       (a test with a checked-in sample per era): `test/session-eras.test.ts` (0.9.24).
 - [ ] **Update path proven from the previous release**: 0.9.x → 1.0 by `ta update` on brew, npm and
@@ -27,7 +28,7 @@ list is conditions rather than dates.
 ## Should be true
 
 - [ ] A release with **no breaking change and no deprecation removal** in the previous minor
-      (0.9.6 → 0.9.7+ quiet stretch).
+      (the 0.10.x series is meant to be it).
 - [ ] Release notes readable by someone who did not follow development (the CHANGELOG is the draft).
 - [ ] Someone other than the author has run it from a clean machine (brew formula, installer) and
       filed an issue.
