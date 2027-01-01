@@ -153,9 +153,10 @@ function usageTokens(m: Msg): number {
 	// A reply whose provider reported no prompt tokens (some routes send output only) says nothing
 	// about the context size: skip it and use an earlier reply or the estimate.
 	const total = u.totalTokens || (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
-	// totalTokens counts the whole prompt, so a reply that reports it is usable even when its
-	// input/cache fields are 0. Only output-only usage (no totalTokens) says nothing about size.
-	if (!u.totalTokens && !(u.input ?? 0) && !(u.cacheRead ?? 0) && !(u.cacheWrite ?? 0) && total <= (u.output ?? 0)) return 0;
+	// No prompt tokens reported. When totalTokens is just the output count, the reply says nothing
+	// about the context size. A totalTokens larger than the output counts the prompt too (some
+	// providers send only the total), so it is a real measurement.
+	if (!(u.input ?? 0) && !(u.cacheRead ?? 0) && !(u.cacheWrite ?? 0) && total <= (u.output ?? 0)) return 0;
 	return u.totalTokens || (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
 }
 
