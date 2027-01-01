@@ -2,6 +2,11 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.10.1
+
+- **Fix:** records of ended tabs in the cache folder (`ta/running`) are removed when a tab starts.
+  They piled up on Windows and npm installs, where nothing else cleared them.
+
 ## 0.10.0
 
 - **Start of the stability series: 0.10.x takes fixes only.** No new features, changed defaults or

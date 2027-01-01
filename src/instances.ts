@@ -20,7 +20,7 @@ function dirFor(env: NodeJS.ProcessEnv = process.env): string {
 	return join(base, "ta", "running");
 }
 
-/** Record this process (a tab) and where it runs from. Never throws. */
+/** Record this process (a tab) and where it runs from; drops records of dead tabs. Never throws. */
 export function registerInstance(o: { version: string; dir: string; env?: NodeJS.ProcessEnv; pid?: number }): void {
 	const env = o.env ?? process.env;
 	try {
@@ -32,7 +32,23 @@ export function registerInstance(o: { version: string; dir: string; env?: NodeJS
 		mkdirSync(d, { recursive: true });
 		const inst: Instance = { pid: o.pid ?? process.pid, version: o.version, dir, started: Date.now() };
 		writeFileSync(join(d, `${inst.pid}.json`), JSON.stringify(inst));
+		sweepDead(d);
 	} catch {}
+}
+
+/**
+ * Remove records whose process is gone: a killed tab cannot remove its own, and only the Homebrew
+ * cleanup read them otherwise, so they piled up on Windows and npm installs. Goes by the pid in the
+ * file name, not the content: another tab may be writing its record right now.
+ */
+function sweepDead(d: string): void {
+	for (const n of readdirSync(d)) {
+		const m = /^(\d+)\.json$/.exec(n);
+		if (!m || alive(Number(m[1]))) continue;
+		try {
+			unlinkSync(join(d, n));
+		} catch {}
+	}
 }
 
 /** Remove this process's record (on quit). Never throws. */
