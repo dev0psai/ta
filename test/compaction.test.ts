@@ -39,6 +39,13 @@ test("context estimate: last usage plus chars/4 after it", () => {
 	const msgs = [user("x".repeat(400)), asst("ok", [], 5000), tool("y".repeat(4000))];
 	assert.equal(estimateContextTokens(msgs), 5000 + 1000);
 	assert.equal(estimateContextTokens([user("x".repeat(400))]), 100);
+	// totalTokens with the other fields at 0 is a real measurement (0.10.2: it was skipped,
+	// so a session whose provider reports usage that way never compacted).
+	const bare = (n: number) => ({ role: "assistant", content: [{ type: "text", text: "ok" }], usage: { totalTokens: n, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, stopReason: "stop", timestamp: 1 }) as never;
+	assert.equal(estimateContextTokens([user("hi"), bare(9000), tool("z".repeat(400))]), 9000 + 100);
+	// Output only, and no totalTokens: says nothing about the prompt size, so it is estimated.
+	const out = { role: "assistant", content: [{ type: "text", text: "x".repeat(400) }], usage: { output: 50 }, stopReason: "stop", timestamp: 1 } as never;
+	assert.equal(estimateContextTokens([out]), 100);
 });
 
 test("cut point keeps recent tokens and never starts at a tool result", () => {

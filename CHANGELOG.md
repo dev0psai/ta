@@ -2,6 +2,12 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.10.2
+
+- **Fix:** a long session compacts again. Usage reported as a total with the other counts at 0 was
+  ignored, so the context looked smaller than it was and old turns were never summarized. Those
+  sessions grew without limit (one real session is over 500 MB).
+
 ## 0.10.1
 
 - **Fix:** records of ended tabs in the cache folder (`ta/running`) are removed when a tab starts.
