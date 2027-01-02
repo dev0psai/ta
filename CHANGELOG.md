@@ -2,6 +2,11 @@
 
 Release notes for every version are also on https://github.com/dev0psai/ta/releases.
 
+## 0.10.3
+
+- **Fix (Windows): saving settings or a sign-in no longer fails when another tab is saving at the
+  same moment.** It could stop with "EPERM: operation not permitted" and that change was not saved.
+
 ## 0.10.2
 
 - **Fix: saving no longer wipes a config file ta cannot read.** With a typo in `settings.json`,
