@@ -2661,6 +2661,8 @@ export async function runTui(
 			return;
 		}
 		const photos = phoneImages(c.images);
+		// Said to the phone: dropped later, the photo would be gone without a word.
+		if (photos.length && rt.imagesBlocked()) throw new Error("images are turned off on this computer (settings.json: images.blockImages)");
 		if (!text && !photos.length) throw new Error("message required");
 		if (c.type === "prompt" || c.type === "steer" || c.type === "follow_up") {
 			if (pendingInput) throw new Error("the agent is waiting for an answer in the terminal");

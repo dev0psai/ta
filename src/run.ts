@@ -2046,10 +2046,15 @@ export class Runtime {
 		return msg;
 	}
 
+	/** pi setting images.blockImages: no picture goes to a model. */
+	imagesBlocked(): boolean {
+		return ((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true;
+	}
+
 	/** A user message's content: the text, with the images the current model and the settings allow. */
 	userContent(body: string, images: Array<{ type: "image"; data: string; mimeType: string }>): string | Array<{ type: string; [k: string]: unknown }> {
 		// images.blockImages: attachments are not sent.
-		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
+		if (this.imagesBlocked()) images = [];
 		// A text-only model (models.json "input": ["text"]): the provider library drops the image
 		// silently and the model then goes looking for the file with tools. Say so in the prompt so
 		// the answer is honest, and tell the user (once per prompt) to pick a vision model.

@@ -126,6 +126,17 @@ test("photos from the phone reach the model, the screen and the session file: pr
 		assert.equal((await command({ type: "prompt", message: "/new", images: [img()] })).ok, true);
 		await until(() => ends() === 4, "fourth run ends");
 		assert.equal(pictures(reqs.at(-1)), 5);
+		// images.blockImages: refused with the reason, nothing reaches the model; text still works.
+		const before = reqs.length;
+		writeFileSync(join(agent, "settings.json"), JSON.stringify({ images: { blockImages: true } }));
+		for (const message of ["", "look"]) {
+			const r = await command({ type: "prompt", message, images: [img()] });
+			assert.equal(r.ok, false);
+			assert.match(r.error, /images are turned off.*blockImages/);
+		}
+		assert.equal(reqs.length, before);
+		assert.equal((await command({ type: "prompt", message: "text only" })).ok, true);
+		await until(() => ends() === 5, "fifth run ends");
 		const files = readdirSync(join(agent, "sessions"), { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl"));
 		assert.equal(files.length, 1);
 		assert.equal(readFileSync(join(agent, "sessions", files[0]!), "utf8").split(PNG).length - 1, 5, "kept in the session file");
