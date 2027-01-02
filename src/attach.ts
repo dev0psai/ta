@@ -18,6 +18,25 @@ export function imageBlock(buf: Uint8Array): ImageBlock | undefined {
 	return mime ? { type: "image", data: b.toString("base64"), mimeType: mime } : undefined;
 }
 
+/** What one phone message may carry: the relay takes 900,000 characters per sealed message. */
+export const PHONE_MAX_IMAGES = 4;
+export const PHONE_MAX_IMAGE_CHARS = 600_000;
+
+/** The pictures of a phone command, checked; the type comes from the bytes, not from the sender. */
+export function phoneImages(v: unknown): ImageBlock[] {
+	if (v === undefined || v === null) return [];
+	if (!Array.isArray(v)) throw new Error("images must be a list");
+	if (v.length > PHONE_MAX_IMAGES) throw new Error(`at most ${PHONE_MAX_IMAGES} images per message`);
+	const data = v.map((x) => (x as { data?: unknown } | null)?.data);
+	if (data.some((d) => typeof d !== "string" || !d)) throw new Error("an image has no data");
+	if ((data as string[]).reduce((n, d) => n + d.length, 0) > PHONE_MAX_IMAGE_CHARS) throw new Error(`images too big: at most ${PHONE_MAX_IMAGE_CHARS} base64 characters in total`);
+	return (data as string[]).map((d) => {
+		const img = imageBlock(Buffer.from(d, "base64"));
+		if (!img || !["image/jpeg", "image/png", "image/webp"].includes(img.mimeType)) throw new Error("images must be JPEG, PNG or WebP");
+		return img;
+	});
+}
+
 /** Resolve "@path" (with ~) against cwd; undefined if it is not an existing file. */
 function fileFor(token: string, cwd: string): string | undefined {
 	const raw = token.slice(1).replace(/^~(?=\/|$)/, homedir());

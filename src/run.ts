@@ -2046,6 +2046,23 @@ export class Runtime {
 		return msg;
 	}
 
+	/** A user message's content: the text, with the images the current model and the settings allow. */
+	userContent(body: string, images: Array<{ type: "image"; data: string; mimeType: string }>): string | Array<{ type: string; [k: string]: unknown }> {
+		// images.blockImages: attachments are not sent.
+		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
+		// A text-only model (models.json "input": ["text"]): the provider library drops the image
+		// silently and the model then goes looking for the file with tools. Say so in the prompt so
+		// the answer is honest, and tell the user (once per prompt) to pick a vision model.
+		const vision = !!(this.agent.state.model as { input?: string[] }).input?.includes("image");
+		if (images.length && !vision) {
+			this.o.onNotice?.(`${this.modelId} does not take images (models.json "input"); the ${images.length > 1 ? `${images.length} images were` : "image was"} not sent. /model to pick a vision model.`);
+			body = `${body}\n\n[${images.length} image${images.length > 1 ? "s" : ""} attached, but the current model cannot see images; say so instead of inspecting the file.]`;
+			images = [];
+		}
+		// Attached images (Ctrl+V paste, @file.png): image content blocks.
+		return images.length ? [...(body.trim() ? [{ type: "text", text: body }] : []), ...images] : body;
+	}
+
 	/** One user prompt, to completion. Returns the final assistant text. */
 	async prompt(text: string, images: Array<{ type: "image"; data: string; mimeType: string }> = []): Promise<string> {
 		if (this.unconfigured) throw new Error(`no model configured: run /login to sign in, or add a provider to ${modelsPath(this.o.env ?? process.env)} (README, First run)`);
@@ -2072,20 +2089,8 @@ export class Runtime {
 		}
 		// enableSkillCommands: false turns /skill:name off (the text goes as typed).
 		const skillCmds = piSettings(this.o.env ?? process.env).enableSkillCommands !== false;
-		let body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
-		// images.blockImages: attachments are not sent.
-		if (((piSettings(this.o.env ?? process.env).images ?? {}) as { blockImages?: boolean }).blockImages === true) images = [];
-		// A text-only model (models.json "input": ["text"]): the provider library drops the image
-		// silently and the model then goes looking for the file with tools. Say so in the prompt so
-		// the answer is honest, and tell the user (once per prompt) to pick a vision model.
-		const vision = !!(this.agent.state.model as { input?: string[] }).input?.includes("image");
-		if (images.length && !vision) {
-			this.o.onNotice?.(`${this.modelId} does not take images (models.json "input"); the ${images.length > 1 ? `${images.length} images were` : "image was"} not sent. /model to pick a vision model.`);
-			body = `${body}\n\n[${images.length} image${images.length > 1 ? "s" : ""} attached, but the current model cannot see images; say so instead of inspecting the file.]`;
-			images = [];
-		}
-		// Attached images (Ctrl+V paste, @file.png): image content blocks.
-		const userMsg = { role: "user", content: images.length ? [...(body.trim() ? [{ type: "text", text: body }] : []), ...images] : body, timestamp: Date.now() } as AgentMessage;
+		const body = (skillCmds ? expandSkillCommand(text, this.skills) : undefined) ?? this.expandTemplate(text) ?? text;
+		const userMsg = { role: "user", content: this.userContent(body, images), timestamp: Date.now() } as AgentMessage;
 		input.push(userMsg);
 		if (this.plugins) {
 			await this.plugins.emit("input", { text, source: "interactive" });
