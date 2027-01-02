@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { FileCredentialStore } from "../src/auth.ts";
-import { readJsonObject, writeJsonFile } from "../src/jsonfile.ts";
+import { lockBusy, readJsonObject, writeJsonFile } from "../src/jsonfile.ts";
 import { logout } from "../src/mcp-oauth.ts";
 import { pluginSpecs, savePluginSpecs } from "../src/pi-ext.ts";
 import { loadUserSettings, saveApiKey, saveUserSettings, setTrusted } from "../src/user-settings.ts";
@@ -57,6 +57,15 @@ test("permissions and symlinks survive a save", { skip: process.platform === "wi
 	assert.equal(statSync(real).mode & 0o777, 0o600);
 	writeJsonFile(join(dir, "key.json"), {}, 0o600);
 	assert.equal(statSync(join(dir, "key.json")).mode & 0o777, 0o600);
+});
+
+test("a lock that is just being removed (Windows: EPERM) is tried again, a folder without write access is not for long", () => {
+	const e = (code: string) => Object.assign(new Error(code), { code });
+	assert.equal(lockBusy(e("ELOCKED"), 5000, "linux"), true);
+	assert.equal(lockBusy(e("EPERM"), 100, "win32"), true);
+	assert.equal(lockBusy(e("EPERM"), 3000, "win32"), false);
+	assert.equal(lockBusy(e("EPERM"), 100, "linux"), false);
+	assert.equal(lockBusy(e("ENOSPC"), 100, "win32"), false);
 });
 
 test("tabs saving at the same time: nothing wiped, every tab keeps its change", { timeout: 120_000 }, async () => {
