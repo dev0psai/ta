@@ -69,7 +69,7 @@ import { Runtime, type RunOptions } from "./run.ts";
 import { mermaidMode, renderMermaid } from "./mermaid.ts";
 import { getTheme, themeByName } from "./theme.ts";
 import { checkUpdate, compareVersions, latestRelease, REPO, runningPackage, watchUpdates } from "./update.ts";
-import { expandAttachments, leadingPath, imageBlock, type ImageBlock } from "./attach.ts";
+import { expandAttachments, leadingPath, imageBlock, phoneImages, type ImageBlock } from "./attach.ts";
 import { ensurePngTranscoder } from "./imgconv.ts";
 import { getKeybindings as getTuiKeybindings, getNativeClipboard, isKeyRelease, setCapabilityOverrides, type EditorComponent } from "@earendil-works/pi-tui";
 import { spawn, spawnSync } from "node:child_process";
@@ -1042,7 +1042,7 @@ export async function runTui(
 		onRuntime: (r) => {
 			rt = r;
 			wirePluginUi();
-			tsmEvents.session({ sessionId: r.session.id, sessionPath: r.session.path, cwd: opts.cwd, model: r.modelId, version, name: r.session.settings().name });
+			tsmEvents.session({ sessionId: r.session.id, sessionPath: r.session.path, cwd: opts.cwd, model: r.modelId, version, name: r.session.settings().name, images: true });
 			// The phone's chat follows model, thinking and name changes from anywhere, and a new session.
 			// (sendPhoneState is defined further down: before that, at startup, there is nothing to send.)
 			const send = () => {
@@ -2400,7 +2400,9 @@ export async function runTui(
 		});
 	};
 
-	const submit = async (raw: string, followUp: boolean) => {
+	const fromPhone = (n: number) => `(${n} image${n > 1 ? "s" : ""} attached, from the phone)`;
+	// `photos`: pictures sent from the phone with this message (not the ones pasted here).
+	const submit = async (raw: string, followUp: boolean, photos: ImageBlock[] = []) => {
 		const text = raw.trim();
 		if (pendingInput) {
 			const r = pendingInput;
@@ -2410,7 +2412,7 @@ export async function runTui(
 			return;
 		}
 		// Enter on an empty editor sends pasted pictures on their own.
-		if (!text && !pendingImages.length) return;
+		if (!text && !pendingImages.length && !photos.length) return;
 		// First run: nothing to talk to yet. Slash commands still work (/login, /model, /bug, ...).
 		if (rt.unconfigured && (!text.startsWith("/") || leadingPath(text, opts.cwd))) {
 			// Nothing to send to yet: explain instead of queueing the message (the editor is cleared,
@@ -2421,7 +2423,8 @@ export async function runTui(
 		if (text) editor.addToHistory?.(text);
 		editor.setText("");
 		// A prompt that starts with a path (a file dragged into the terminal) is a prompt, not a command.
-		if (text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:") && !leadingPath(text, opts.cwd)) {
+		// Neither is a text that comes with photos: a command would drop them.
+		if (!photos.length && text.startsWith("/") && !text.startsWith("//") && !text.startsWith("/skill:") && !leadingPath(text, opts.cwd)) {
 			// Commands that only read state or switch model/thinking work while a response streams
 			// (like pi): the switch reaches the next request of the same run.
 			if (running && !/^\/(context|session|name|version|hotkeys|copy|changelog|mcp|litellm|model|thinking|scoped-models)\b/.test(text)) {
@@ -2447,7 +2450,7 @@ export async function runTui(
 			// A prompt template: falls through and is sent (expanded in Runtime.prompt).
 		}
 		// `!cmd` runs it in the shell and adds the output to the conversation; `!!cmd` keeps it out.
-		if (/^!/.test(text) && text.replace(/^!!?/, "").trim()) {
+		if (!photos.length && /^!/.test(text) && text.replace(/^!!?/, "").trim()) {
 			if (running) {
 				note(yellow("wait for the run to finish (or Esc) before running a ! command"));
 				editor.setText(text);
@@ -2487,25 +2490,28 @@ export async function runTui(
 			}
 			return;
 		}
-		if (running && !text) {
+		if (running && !text && !photos.length) {
 			note(gray("pictures stay attached: they go with your next message once this run ends"));
 			return;
 		}
 		if (running) {
-			const msg = { role: "user", content: text, timestamp: Date.now() } as AgentMessage;
+			const msg = { role: "user", content: photos.length ? rt.userContent(text, photos) : text, timestamp: Date.now() } as AgentMessage;
 			if (followUp) rt.agent.followUp(msg);
 			else rt.agent.steer(msg);
-			userBlock(`${text} ${gray(followUp ? "(queued: after this run)" : "(queued: next turn)")}`);
+			userBlock([text, photos.length ? gray(fromPhone(photos.length)) : "", gray(followUp ? "(queued: after this run)" : "(queued: next turn)")].filter(Boolean).join(" "));
+			imageBlocks(photos);
 			return;
 		}
 		// @file attaches files (text inlined, images as images); Ctrl+V images ride along.
 		const att = expandAttachments(text, opts.cwd);
-		const images = [...pendingImages, ...att.images];
-		pendingImages = [];
+		// A phone message leaves pictures pasted here for the next message typed here.
+		const images = photos.length ? [...photos, ...att.images] : [...pendingImages, ...att.images];
+		if (!photos.length) pendingImages = [];
 		const what = [att.files.length ? `${att.files.length} file${att.files.length > 1 ? "s" : ""}` : "", images.length ? `${images.length} image${images.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
-		userBlock(text ? `${text}${what ? ` ${gray(`(${what} attached)`)}` : ""}` : gray(`(${what})`));
+		if (photos.length) userBlock([text, gray(fromPhone(images.length))].filter(Boolean).join(" "));
+		else userBlock(text ? `${text}${what ? ` ${gray(`(${what} attached)`)}` : ""}` : gray(`(${what})`));
 		// Pasted pictures were drawn when pasted; @file ones are drawn now.
-		imageBlocks(att.images);
+		imageBlocks([...photos, ...att.images]);
 		await run(att.text, images);
 	};
 
@@ -2654,11 +2660,14 @@ export async function runTui(
 			}
 			return;
 		}
-		if (!text) throw new Error("message required");
+		const photos = phoneImages(c.images);
+		// Said to the phone: dropped later, the photo would be gone without a word.
+		if (photos.length && rt.imagesBlocked()) throw new Error("images are turned off on this computer (settings.json: images.blockImages)");
+		if (!text && !photos.length) throw new Error("message required");
 		if (c.type === "prompt" || c.type === "steer" || c.type === "follow_up") {
 			if (pendingInput) throw new Error("the agent is waiting for an answer in the terminal");
-			if (text.startsWith("/") && !text.startsWith("//") && !leadingPath(text, opts.cwd)) return await phoneSlash(text);
-			void submit(text, c.type === "follow_up");
+			if (!photos.length && text.startsWith("/") && !text.startsWith("//") && !leadingPath(text, opts.cwd)) return await phoneSlash(text);
+			void submit(text, c.type === "follow_up", photos);
 			tui.requestRender();
 			return;
 		}

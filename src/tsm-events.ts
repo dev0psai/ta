@@ -161,7 +161,7 @@ export class TsmEvents {
 	}
 
 	/** Which session this pane runs (sent again after every reconnect). */
-	session(info: { sessionId: string; sessionPath: string; cwd: string; model?: string; version?: string; name?: string }): void {
+	session(info: { sessionId: string; sessionPath: string; cwd: string; model?: string; version?: string; name?: string; images?: boolean }): void {
 		this.hello = { type: "hello", ...info };
 		if (this.connected && this.sock) this.sock.write(`${JSON.stringify(this.hello)}\n`);
 	}
