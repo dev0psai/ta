@@ -55,6 +55,16 @@ function sleepSync(ms: number): void {
 }
 
 /**
+ * Is a failed lock attempt worth another try? Held by another tab: yes. On Windows also "not
+ * permitted" for the first 2 s: a lock folder another tab is just removing answers that for a
+ * moment. Longer than that, the folder really is not writable.
+ */
+export function lockBusy(e: unknown, waitedMs: number, platform: string = process.platform): boolean {
+	const code = (e as { code?: string } | undefined)?.code ?? "";
+	return code === "ELOCKED" || (platform === "win32" && waitedMs < 2000 && /^(EPERM|EACCES|EBUSY)$/.test(code));
+}
+
+/**
  * Change a JSON object file under a lock (proper-lockfile's `<file>.lock`, as auth.json uses), so
  * tabs saving at the same moment each keep their change. Reads strictly (see readJsonObject) and
  * writes with writeJsonFile. A lock left by a tab that died is taken over after 5 s.
@@ -66,12 +76,12 @@ export function updateJsonFile<T extends object = Record<string, unknown>>(path:
 	} catch {}
 	mkdirSync(dirname(target), { recursive: true });
 	let release: (() => void) | undefined;
-	const deadline = Date.now() + 8000;
+	const started = Date.now();
 	for (let delay = 5; !release; delay = Math.min(delay * 2, 200)) {
 		try {
 			release = lockfile.lockSync(target, { realpath: false, stale: 5000 });
 		} catch (e) {
-			if ((e as { code?: string }).code !== "ELOCKED" || Date.now() > deadline) throw new Error(`${label}: could not lock it for saving (${(e as Error).message})`);
+			if (!lockBusy(e, Date.now() - started) || Date.now() - started > 8000) throw new Error(`${label}: could not lock it for saving (${(e as Error).message})`);
 			sleepSync(delay + Math.floor(Math.random() * delay));
 		}
 	}

@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore, Provider } from "@earendil-works/pi-ai";
 import lockfile from "proper-lockfile";
 import { agentDir } from "./config.ts";
-import { readJsonObject, writeJsonFile } from "./jsonfile.ts";
+import { lockBusy, readJsonObject, writeJsonFile } from "./jsonfile.ts";
 
 const WRITE = { encoding: "utf-8", mode: 0o600 } as const;
 
@@ -46,7 +46,7 @@ export class FileCredentialStore implements CredentialStore {
 	private async locked<T>(fn: (data: Record<string, Credential>) => Promise<{ result: T; next?: Record<string, Credential> }>, signal?: AbortSignal): Promise<T> {
 		this.ensure();
 		const target = realpathSync(this.path);
-		const deadline = Date.now() + 30_000;
+		const started = Date.now();
 		let release: (() => Promise<void>) | undefined;
 		let delay = 10;
 		while (!release) {
@@ -54,7 +54,7 @@ export class FileCredentialStore implements CredentialStore {
 			try {
 				release = await lockfile.lock(target, { retries: 0, stale: 30_000, realpath: false });
 			} catch (e) {
-				if ((e as { code?: string }).code !== "ELOCKED" || Date.now() > deadline) throw e;
+				if (!lockBusy(e, Date.now() - started) || Date.now() - started > 30_000) throw e;
 				await new Promise((r) => setTimeout(r, delay * (1 + Math.random())));
 				delay = Math.min(delay * 2, 1000);
 			}
